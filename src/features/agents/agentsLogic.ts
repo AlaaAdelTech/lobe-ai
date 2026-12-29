@@ -2,10 +2,16 @@ import type {
   Agent,
   AgentCharacterCard,
   AgentKnowledgeConfig,
+  ChatAttachment,
   Conversation,
   TaskItem,
 } from '../../types/workspace';
-import type { GoalItem, WorkTaskItem } from '../tasks/types';
+import type {
+  GoalItem,
+  WorkTaskItem,
+  WorkTaskPriority,
+  WorkTaskStatus,
+} from '../tasks/types';
 import type { LibraryDoc } from '../library/types';
 import type {
   AgentEnvironmentId,
@@ -2206,10 +2212,13 @@ export interface AgentTaskTemplate {
   instructionAr: string;
   labels: string[];
   accentBg: string;
+  defaultStatus?: WorkTaskStatus;
+  scheduleLabelEn?: string;
+  scheduleLabelAr?: string;
 }
 
 export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
-  // Batch 0 — matches 1-tasks.png
+  // Batch 0 — matches 1-tasks.png & 1-created-from-template.png
   {
     id: 'tpl-morning-ritual',
     icon: 'calendar',
@@ -2220,11 +2229,14 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
     descriptionAr:
       'كل يوم الساعة 7: حالة الطقس، جدول اليوم، فكرة ملهمة، وتذكير بسيط للحركة لبداية هادئة.',
     instructionEn:
-      "Prepare my daily 7 AM morning briefing with weather, today's schedule, one thought-of-the-day, and a light movement nudge.",
+      "Every morning at 07:00, send me a gentle morning ritual: weather, today's schedule, one short thought-of-the-day, and a small movement suggestion. If Google Calendar is connected, anchor the schedule there.",
     instructionAr:
-      'أعدّ لي موجز الصباح اليومي الساعة 7 شاملاً الطقس وجدول اليوم وفكرة ملهمة وتذكيراً خفيفاً بالحركة.',
+      'كل صباح الساعة 07:00، أرسل لي طقساً صباحياً هادئاً: حالة الطقس، جدول اليوم، فكرة قصيرة لليوم، واقتراح حركة بسيط. وإذا كان تقويم جوجل متصلاً، اعتمد الجدول منه.',
     labels: ['daily'],
     accentBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Daily at 07:00',
+    scheduleLabelAr: 'يومياً 07:00',
   },
   {
     id: 'tpl-industry-research',
@@ -2241,6 +2253,9 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
       'اجمع ملخص بحث قطاعي أسبوعي كل إثنين يغطي حركة السوق وجولات التمويل والمنافسين الجدد والتغيرات التنظيمية.',
     labels: ['research'],
     accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Every Monday at 09:00',
+    scheduleLabelAr: 'كل إثنين 09:00',
   },
   {
     id: 'tpl-sunday-reflection',
@@ -2257,6 +2272,9 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
       'قد معي جلسة مراجعة ليلة الأحد عبر 5 أسئلة منظمة تشمل أفضل لحظة والتحديات وأهم 3 أولويات للأسبوع القادم.',
     labels: ['weekly'],
     accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Every Sunday at 19:00',
+    scheduleLabelAr: 'كل أحد 19:00',
   },
   {
     id: 'tpl-must-read-papers',
@@ -2273,6 +2291,9 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
       'أعدّ كل ليلة أحد قائمة بأكثر 3 أوراق بحثية استشهاداً ونقاشاً هذا الأسبوع مع خلاصة قراءة عميقة.',
     labels: ['research'],
     accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Every Sunday at 19:00',
+    scheduleLabelAr: 'كل أحد 19:00',
   },
   {
     id: 'tpl-arxiv-daily',
@@ -2289,6 +2310,9 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
       'أرسل كل صباح 5 أوراق حديثة من arXiv في مجالي البحثي مع ملخص موجز من سطر واحد لكل ورقة.',
     labels: ['research'],
     accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Daily at 08:00',
+    scheduleLabelAr: 'يومياً 08:00',
   },
   {
     id: 'tpl-child-study',
@@ -2305,6 +2329,9 @@ export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
       'أعدّ كل أحد ملخصاً لتقدم الدراسة بناءً على مواضيع هذا الأسبوع مع اقتراح محاور التركيز للأسبوع القادم.',
     labels: ['weekly'],
     accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+    defaultStatus: 'scheduled',
+    scheduleLabelEn: 'Every Sunday at 18:00',
+    scheduleLabelAr: 'كل أحد 18:00',
   },
   // Batch 1 — revealed when clicking Refresh
   {
@@ -2412,6 +2439,62 @@ export function getAgentTaskTemplateBatch(batchIndex: number): readonly AgentTas
   const safePage = ((Math.floor(batchIndex) % pageCount) + pageCount) % pageCount;
   const start = safePage * pageSize;
   return AGENT_TASK_TEMPLATES.slice(start, start + pageSize);
+}
+
+/** Builds a ready-to-insert WorkTask creation payload from an AgentTaskTemplate. */
+export function buildWorkTaskPayloadFromTemplate(
+  tpl: AgentTaskTemplate,
+  agentId: string,
+  locale: 'ar' | 'en'
+): {
+  title: string;
+  instruction: string;
+  status: WorkTaskStatus;
+  priority: WorkTaskPriority;
+  labels: string[];
+  projectId: string | null;
+  agentId: string | null;
+  attachments: ChatAttachment[];
+  scheduleLabel: string | null;
+} {
+  const isAr = locale === 'ar';
+  return {
+    title: isAr ? tpl.titleAr : tpl.titleEn,
+    instruction: isAr ? tpl.instructionAr : tpl.instructionEn,
+    status: tpl.defaultStatus ?? 'backlog',
+    priority: 'none',
+    labels: [...tpl.labels],
+    projectId: null,
+    agentId,
+    attachments: [],
+    scheduleLabel: isAr ? tpl.scheduleLabelAr ?? null : tpl.scheduleLabelEn ?? null,
+  };
+}
+
+/** Computes a human-readable countdown label (HH:MM:SS) to the next scheduled time-of-day. */
+export function formatTaskScheduleCountdown(
+  scheduleLabel: string | null | undefined,
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): string {
+  const match = scheduleLabel?.match(/(\d{1,2}):(\d{2})/);
+  const targetHour = match ? Math.min(23, Math.max(0, Number(match[1]))) : 7;
+  const targetMinute = match ? Math.min(59, Math.max(0, Number(match[2]))) : 0;
+
+  const target = new Date(now);
+  target.setHours(targetHour, targetMinute, 0, 0);
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 1);
+  }
+
+  const totalSec = Math.max(0, Math.floor((target.getTime() - now.getTime()) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const clock = `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+
+  return locale === 'ar' ? `التشغيل القادم خلال ${clock}` : `Next run in ${clock}`;
 }
 
 /** Filters work tasks strictly assigned to the specified agent. */

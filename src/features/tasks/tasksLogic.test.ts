@@ -6,21 +6,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildGoalExplorationNodes,
+  computeGoalDetailStats,
+  computeGoalProgress,
+  computeNextScheduledRun,
   countActiveTaskFilters,
   createDefaultSchedule,
   doesScheduleOccurOnDate,
+  filterGoals,
   filterWorkTasks,
+  formatCompactRelativeTime,
+  formatRelativeTaskTime,
   formatTaskKey,
   formatTimezoneOffsetLabel,
   getMonthCalendarGrid,
   groupWorkTasks,
   normalizeTasksModuleState,
+  shouldCollapseInstruction,
   toggleFilterValue,
+  toggleTaskSubtaskList,
   validateCriterionInput,
   validateGoalStepOne,
   validateScheduledTaskInput,
 } from './tasksLogic';
-import type { TasksModuleState, WorkTaskItem } from './types';
+import type { GoalItem, TasksModuleState, WorkTaskItem } from './types';
 
 const SAMPLE_TASKS: WorkTaskItem[] = [
   {
@@ -266,4 +275,123 @@ test('view options support agent grouping, title/direction sorting, and complete
     3
   );
 });
+
+test('task detail helpers format relative time, detect collapsible instruction, and toggle subtasks', () => {
+  const now = new Date('2026-12-29T12:10:00.000Z');
+  assert.equal(formatRelativeTaskTime('2026-12-29T12:09:40.000Z', 'en', now), 'just now');
+  assert.equal(formatRelativeTaskTime('2026-12-29T12:04:00.000Z', 'en', now), '6 minutes ago');
+  assert.equal(formatRelativeTaskTime('2026-12-29T12:04:00.000Z', 'ar', now), 'منذ 6 دقيقة');
+
+  assert.equal(shouldCollapseInstruction('Short single-line instruction'), false);
+  assert.equal(shouldCollapseInstruction('Line\n'.repeat(8)), true);
+
+  const subtasks = [
+    { id: 's1', title: 'Step 1', completed: false },
+    { id: 's2', title: 'Step 2', completed: false },
+  ];
+  const toggled = toggleTaskSubtaskList(subtasks, 's1');
+  assert.equal(toggled[0].completed, true);
+  assert.equal(toggled[1].completed, false);
+});
+
+test('goals overview helpers filter goals, compute linked task progress, and format compact age', () => {
+  const sampleGoals: GoalItem[] = [
+    {
+      id: 'g1',
+      key: 'G-1',
+      title: 'Prepare a weekly competitor digest',
+      context: 'Covering 5 named products',
+      criteria: [],
+      mainAgentId: 'axoz',
+      executorAgentId: null,
+      roundBudget: 8,
+      costBudget: null,
+      attachments: [],
+      status: 'active',
+      createdAt: '2026-12-29T12:09:00.000Z',
+      completedRounds: 0,
+    },
+    {
+      id: 'g2',
+      key: 'G-2',
+      title: 'Old archived goal',
+      context: 'Archived work',
+      criteria: [],
+      mainAgentId: 'other',
+      executorAgentId: null,
+      roundBudget: 4,
+      costBudget: null,
+      attachments: [],
+      status: 'archived',
+      createdAt: '2026-12-28T12:00:00.000Z',
+      completedRounds: 1,
+    },
+  ];
+
+  assert.equal(filterGoals(sampleGoals, { query: '', agentId: 'all', statusFilter: 'all' }).length, 1);
+  assert.equal(filterGoals(sampleGoals, { query: '', agentId: 'all', statusFilter: 'archived' }).length, 1);
+  assert.equal(filterGoals(sampleGoals, { query: 'competitor', agentId: 'axoz', statusFilter: 'in_progress' }).length, 1);
+  assert.equal(filterGoals(sampleGoals, { query: 'competitor', agentId: 'other', statusFilter: 'all' }).length, 0);
+
+  const tasksLinked: WorkTaskItem[] = [
+    { ...SAMPLE_TASKS[0], goalId: 'g1', status: 'pending_review' },
+    { ...SAMPLE_TASKS[1], goalId: 'g1', status: 'completed' },
+  ];
+  const progress = computeGoalProgress(sampleGoals[0], tasksLinked);
+  assert.deepEqual(progress, { done: 1, total: 2, percent: 50 });
+
+  assert.equal(formatCompactRelativeTime('2026-12-29T12:09:00.000Z', 'en', new Date('2026-12-29T12:10:00.000Z')), '1m');
+  assert.equal(formatCompactRelativeTime('2026-12-29T10:00:00.000Z', 'en', new Date('2026-12-29T12:10:00.000Z')), '2h');
+});
+
+test('goal detail stats and exploration map nodes compute telemetry accurately', () => {
+  const goal: GoalItem = {
+    id: 'g-detail',
+    key: 'G-1',
+    title: 'Prepare a weekly competitor digest covering 5 na',
+    context: 'Prepare a weekly competitor digest covering 5 named products with source links',
+    criteria: [],
+    mainAgentId: null,
+    executorAgentId: null,
+    roundBudget: 8,
+    costBudget: null,
+    attachments: [],
+    status: 'active',
+    createdAt: '2026-12-29T12:04:00.000Z',
+    completedRounds: 1,
+    findings: [{ id: 'f1', title: 'Top 5 Summary', summary: 'Draft ready', createdAt: '2026-12-29T12:09:00.000Z' }],
+  };
+  const linked: WorkTaskItem[] = [
+    { ...SAMPLE_TASKS[0], goalId: 'g-detail', status: 'in_progress', createdAt: '2026-12-29T12:04:00.000Z' },
+  ];
+  const now = new Date('2026-12-29T12:10:00.000Z');
+  const stats = computeGoalDetailStats(goal, linked, 'en', now);
+  assert.equal(stats.statusLabel, 'Pursuing');
+  assert.equal(stats.tasksCount, 1);
+  assert.equal(stats.canAdvanceCount, 1);
+  assert.equal(stats.findingsCount, 1);
+  assert.equal(stats.spendCapLabel, 'Uncapped');
+  assert.equal(stats.runtimeLabel, '6m 0s');
+
+  const mapData = buildGoalExplorationNodes(goal, linked, 'en', now);
+  assert.equal(mapData.questionNode.answered, false);
+  assert.equal(mapData.taskNodes.length, 1);
+  assert.equal(mapData.findingNodes.length, 1);
+});
+
+test('computeNextScheduledRun returns accurate date and relative time', () => {
+  const sched = createDefaultSchedule('UTC');
+  sched.frequency = 'daily';
+  sched.hour = 7;
+  sched.minute = 0;
+
+  const now = new Date(2026, 11, 29, 19, 0, 0); // Dec 29 19:00 local -> next run Dec 30 07:00 in 12 hours
+  const res = computeNextScheduledRun(sched, 'en', now);
+  assert.equal(res.dateLabel, 'Dec 30 07:00');
+  assert.equal(res.relativeLabel, 'in 12 hours');
+});
+
+
+
+
 

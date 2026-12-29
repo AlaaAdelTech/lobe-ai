@@ -51,6 +51,8 @@ import {
   normalizeTasksModuleState,
 } from '../features/tasks/tasksLogic';
 import type {
+  GoalActivityItem,
+  GoalFindingItem,
   GoalItem,
   ScheduledTaskItem,
   TaskAgentTopic,
@@ -247,13 +249,27 @@ interface WorkspaceState {
     projectId: string | null;
     agentId: string | null;
     attachments: ChatAttachment[];
+    goalId?: string | null;
+    modelId?: string | null;
+    scheduleLabel?: string | null;
+    acceptanceSummary?: string | null;
   }) => void;
   updateWorkTaskStatus: (id: string, status: WorkTaskStatus) => void;
+  updateWorkTask: (id: string, partial: Partial<WorkTaskItem>) => void;
+  addTaskSubtask: (taskId: string, title: string) => void;
+  toggleTaskSubtask: (taskId: string, subtaskId: string) => void;
+  deleteTaskSubtask: (taskId: string, subtaskId: string) => void;
+  addTaskComment: (taskId: string, content: string, authorName: string) => void;
+  runWorkTask: (taskId: string, authorName: string) => void;
   deleteWorkTask: (id: string) => void;
   addTaskLabel: (label: string) => void;
   addGoal: (
     payload: Omit<GoalItem, 'id' | 'key' | 'createdAt' | 'status' | 'completedRounds'>
   ) => void;
+  updateGoal: (id: string, partial: Partial<GoalItem>) => void;
+  updateGoalStatus: (id: string, status: GoalItem['status']) => void;
+  addGoalActivity: (goalId: string, activity: Omit<GoalActivityItem, 'id' | 'createdAt'>) => void;
+  addGoalFinding: (goalId: string, finding: Omit<GoalFindingItem, 'id' | 'createdAt'>) => void;
   deleteGoal: (id: string) => void;
   addScheduledTask: (
     payload: Omit<ScheduledTaskItem, 'id' | 'key' | 'createdAt' | 'enabled'>
@@ -942,6 +958,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       addWorkTask: (payload) =>
         set((state) => {
           const seq = state.nextTaskNumber;
+          const now = new Date().toISOString();
           const newTask: WorkTaskItem = {
             id: createId('wtask'),
             key: formatTaskKey(seq, 'T'),
@@ -952,11 +969,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             labels: payload.labels,
             projectId: payload.projectId,
             agentId: payload.agentId,
-            assigneeId: null,
-            creatorId: 'user-local',
+            assigneeId: state.settings.displayName || 'user-local',
+            creatorId: state.settings.displayName || 'user-local',
             attachments: payload.attachments,
-            createdAt: new Date().toISOString(),
+            createdAt: now,
             dueDate: null,
+            goalId: payload.goalId ?? null,
+            modelId: payload.modelId ?? state.selectedModelId,
+            scheduleLabel: payload.scheduleLabel ?? null,
+            acceptanceSummary: payload.acceptanceSummary ?? null,
+            verificationStatus: 'awaiting',
+            starred: false,
+            archived: false,
+            subtasks: [],
+            activities: [
+              {
+                id: createId('act'),
+                kind: 'created',
+                authorName: state.settings.displayName || 'You',
+                createdAt: now,
+              },
+            ],
           };
           return {
             workTasks: [newTask, ...state.workTasks],
@@ -970,6 +1003,115 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             task.id === id ? { ...task, status } : task
           ),
         })),
+
+      updateWorkTask: (id, partial) =>
+        set((state) => ({
+          workTasks: state.workTasks.map((task) =>
+            task.id === id ? { ...task, ...partial } : task
+          ),
+        })),
+
+      addTaskSubtask: (taskId, title) =>
+        set((state) => {
+          const clean = title.trim();
+          if (!clean) return state;
+          return {
+            workTasks: state.workTasks.map((task) =>
+              task.id === taskId
+                ? {
+                    ...task,
+                    subtasks: [
+                      ...(task.subtasks ?? []),
+                      { id: createId('sub'), title: clean, completed: false },
+                    ],
+                  }
+                : task
+            ),
+          };
+        }),
+
+      toggleTaskSubtask: (taskId, subtaskId) =>
+        set((state) => ({
+          workTasks: state.workTasks.map((task) =>
+            task.id === taskId
+              ? {
+                  ...task,
+                  subtasks: (task.subtasks ?? []).map((sub) =>
+                    sub.id === subtaskId ? { ...sub, completed: !sub.completed } : sub
+                  ),
+                }
+              : task
+          ),
+        })),
+
+      deleteTaskSubtask: (taskId, subtaskId) =>
+        set((state) => ({
+          workTasks: state.workTasks.map((task) =>
+            task.id === taskId
+              ? {
+                  ...task,
+                  subtasks: (task.subtasks ?? []).filter((sub) => sub.id !== subtaskId),
+                }
+              : task
+          ),
+        })),
+
+      addTaskComment: (taskId, content, authorName) =>
+        set((state) => {
+          const clean = content.trim();
+          if (!clean) return state;
+          const now = new Date().toISOString();
+          return {
+            workTasks: state.workTasks.map((task) =>
+              task.id === taskId
+                ? {
+                    ...task,
+                    activities: [
+                      {
+                        id: createId('act'),
+                        kind: 'comment',
+                        authorName,
+                        summary: clean,
+                        createdAt: now,
+                      },
+                      ...(task.activities ?? []),
+                    ],
+                  }
+                : task
+            ),
+          };
+        }),
+
+      runWorkTask: (taskId, authorName) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            workTasks: state.workTasks.map((task) => {
+              if (task.id !== taskId) return task;
+              const existingRuns = (task.activities ?? []).filter((a) => a.kind === 'run').length;
+              const runNumber = existingRuns + 1;
+              const nextActivity = {
+                id: createId('act'),
+                kind: 'run' as const,
+                authorName,
+                agentId: task.agentId ?? state.activeAgentId,
+                runNumber,
+                status: 'pending_review' as const,
+                summary: task.title,
+                loopLabel: task.goalId ? 'Goal loop' : 'Manual run',
+                durationLabel: '2s',
+                verificationLabel: 'Awaiting verification',
+                createdAt: now,
+              };
+              return {
+                ...task,
+                status: 'pending_review',
+                verificationStatus: 'awaiting',
+                activities: [nextActivity, ...(task.activities ?? [])],
+              };
+            }),
+          };
+        }),
 
       deleteWorkTask: (id) =>
         set((state) => ({
@@ -991,16 +1133,116 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       addGoal: (payload) =>
         set((state) => {
           const seq = state.goals.length + 1;
+          const now = new Date().toISOString();
           const goal: GoalItem = {
             ...payload,
             id: createId('goal'),
             key: formatTaskKey(seq, 'G'),
             status: 'active',
-            createdAt: new Date().toISOString(),
+            createdAt: now,
+            updatedAt: now,
             completedRounds: 0,
+            starred: false,
+            targetMetric: null,
+            findings: [],
+            activities: [
+              {
+                id: createId('gact'),
+                kind: 'question',
+                authorName: state.settings.displayName || 'Workspace User',
+                message: payload.title,
+                createdAt: now,
+              },
+              {
+                id: createId('gact'),
+                kind: 'created',
+                authorName: state.settings.displayName || 'Workspace User',
+                message: payload.title,
+                createdAt: now,
+              },
+            ],
           };
           return {
             goals: [goal, ...state.goals],
+          };
+        }),
+
+      updateGoal: (id, partial) =>
+        set((state) => ({
+          goals: state.goals.map((g) =>
+            g.id === id ? { ...g, ...partial, updatedAt: new Date().toISOString() } : g
+          ),
+        })),
+
+      updateGoalStatus: (id, status) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            goals: state.goals.map((g) =>
+              g.id === id
+                ? {
+                    ...g,
+                    status,
+                    updatedAt: now,
+                    activities: [
+                      {
+                        id: createId('gact'),
+                        kind: 'status',
+                        authorName: state.settings.displayName || 'Workspace User',
+                        message: status,
+                        createdAt: now,
+                      },
+                      ...(g.activities ?? []),
+                    ],
+                  }
+                : g
+            ),
+          };
+        }),
+
+      addGoalActivity: (goalId, activity) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            goals: state.goals.map((g) =>
+              g.id === goalId
+                ? {
+                    ...g,
+                    updatedAt: now,
+                    activities: [
+                      {
+                        ...activity,
+                        id: createId('gact'),
+                        createdAt: now,
+                      },
+                      ...(g.activities ?? []),
+                    ],
+                  }
+                : g
+            ),
+          };
+        }),
+
+      addGoalFinding: (goalId, finding) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            goals: state.goals.map((g) =>
+              g.id === goalId
+                ? {
+                    ...g,
+                    updatedAt: now,
+                    findings: [
+                      ...(g.findings ?? []),
+                      {
+                        ...finding,
+                        id: createId('find'),
+                        createdAt: now,
+                      },
+                    ],
+                  }
+                : g
+            ),
           };
         }),
 

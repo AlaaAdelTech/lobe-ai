@@ -27,6 +27,7 @@ import { createId } from '../../../utils/workspaceLogic';
 import { cn } from '../../../utils/cn';
 import {
   COMMON_TIMEZONES,
+  computeNextScheduledRun,
   createDefaultSchedule,
   doesScheduleOccurOnDate,
   formatScheduleTime,
@@ -55,6 +56,8 @@ interface ScheduledTabProps {
   allLabels: string[];
   onCreateLabel: (label: string) => void;
   isRtl: boolean;
+  createTrigger?: number;
+  filterQuery?: string;
   onCreateScheduledTask: (
     payload: Omit<ScheduledTaskItem, 'id' | 'key' | 'createdAt' | 'enabled'>
   ) => void;
@@ -74,6 +77,8 @@ export function ScheduledTab({
   allLabels,
   onCreateLabel,
   isRtl,
+  createTrigger = 0,
+  filterQuery = '',
   onCreateScheduledTask,
   onToggleScheduledTask,
   onDeleteScheduledTask,
@@ -84,6 +89,8 @@ export function ScheduledTab({
 
   const [currentMonth, setCurrentMonth] = useState<Date>(() => new Date());
   const [modalOpen, setModalOpen] = useState(false);
+  const [groupCollapsed, setGroupCollapsed] = useState(false);
+  const lastCreateTriggerRef = useRef(createTrigger);
 
   // Modal draft fields
   const [title, setTitle] = useState('');
@@ -127,6 +134,13 @@ export function ScheduledTab({
     setAdvancedOpen(false);
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    if (createTrigger !== lastCreateTriggerRef.current) {
+      lastCreateTriggerRef.current = createTrigger;
+      openCreateModal();
+    }
+  });
 
   const handleSubmit = () => {
     const validation = validateScheduledTaskInput({
@@ -206,98 +220,190 @@ export function ScheduledTab({
             </button>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[820px] space-y-2.5 px-4 py-6 sm:px-6">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
-                {t('tasksModule.tabs.scheduled')} ({scheduledTasks.length})
-              </h2>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FF6700] px-3.5 text-[12.5px] font-medium text-white transition hover:bg-[#e85d00]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t('scheduled.createButton')}</span>
-              </button>
-            </div>
+          <div className="mx-auto w-full max-w-[1160px] px-4 py-4 sm:px-6">
+            {(() => {
+              const cleanQ = filterQuery.trim().toLowerCase();
+              const visibleTasks = cleanQ
+                ? scheduledTasks.filter(
+                    (task) =>
+                      task.title.toLowerCase().includes(cleanQ) ||
+                      task.key.toLowerCase().includes(cleanQ) ||
+                      task.instruction.toLowerCase().includes(cleanQ)
+                  )
+                : scheduledTasks;
 
-            {scheduledTasks.map((task) => {
-              const agent = agents.find((a) => a.id === task.agentId) ?? null;
-              const summary = t('scheduled.scheduler.summaryAt', {
-                freq: t(`scheduled.scheduler.frequencies.${task.schedule.frequency}`),
-                time: formatScheduleTime(task.schedule),
-              });
+              const GroupChevron = groupCollapsed
+                ? isRtl
+                  ? ChevronLeft
+                  : ChevronRight
+                : ChevronDown;
+
               return (
-                <div
-                  key={task.id}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-4 py-3 transition hover:border-[var(--border-strong)]"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <TaskPriorityIcon priority={task.priority} />
-                    <Clock className={cn('h-4 w-4 shrink-0', task.enabled ? 'text-amber-500' : 'text-[var(--ink-muted)]')} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">{task.key}</span>
-                        <span
-                          className={cn(
-                            'truncate text-[13.5px] font-medium',
-                            task.enabled ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)] line-through'
-                          )}
-                        >
-                          {task.title}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--ink-muted)]">
-                        <span>{summary}</span>
-                        <span>·</span>
-                        <span>{task.schedule.timezone}</span>
-                        {agent && (
-                          <>
-                            <span>·</span>
-                            <span>{agent.name}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
+                <div className="space-y-2">
+                  {/* Table column headers matching 0-overview.png */}
+                  <div className="hidden grid-cols-[minmax(220px,1.5fr)_minmax(130px,0.9fr)_minmax(180px,1.1fr)_minmax(110px,0.8fr)_minmax(96px,0.6fr)] items-center gap-4 px-3 py-1.5 text-[12px] font-medium text-[var(--ink-muted)] md:grid">
+                    <span>{isRtl ? 'المهمة' : 'Task'}</span>
+                    <span>{isRtl ? 'التكرار' : 'Frequency'}</span>
+                    <span>{isRtl ? 'التشغيل القادم' : 'Next run'}</span>
+                    <span>{isRtl ? 'آخر التشغيلات' : 'Recent runs'}</span>
+                    <span className="text-end">{isRtl ? 'المعيّن' : 'Assignee'}</span>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  {/* Collapsible Scheduled group bar */}
+                  <div className="flex h-9 items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)] px-3">
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={task.enabled}
-                      aria-label={t('scheduled.row.toggleAria', { title: task.title })}
-                      onClick={() => onToggleScheduledTask(task.id)}
-                      className={cn(
-                        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
-                        task.enabled ? 'bg-[#FF6700]' : 'bg-[var(--border-strong)]'
-                      )}
+                      onClick={() => setGroupCollapsed((v) => !v)}
+                      aria-expanded={!groupCollapsed}
+                      className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-primary)]"
                     >
-                      <span
-                        className={cn(
-                          'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform',
-                          task.enabled
-                            ? isRtl
-                              ? '-translate-x-4.5'
-                              : 'translate-x-4.5'
-                            : isRtl
-                            ? '-translate-x-0.5'
-                            : 'translate-x-0.5'
-                        )}
-                      />
+                      <GroupChevron className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                      <Clock className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                      <span>{t('tasksModule.tabs.scheduled')}</span>
+                      <span className="text-[12px] font-normal text-[var(--ink-muted)] tabular-nums">
+                        {visibleTasks.length}
+                      </span>
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => onDeleteScheduledTask(task.id)}
-                      aria-label={t('scheduled.row.deleteAria', { title: task.title })}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] opacity-0 transition hover:bg-rose-500/10 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
+                      onClick={openCreateModal}
+                      aria-label={t('scheduled.createButton')}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
+
+                  {/* Scheduled table rows */}
+                  {!groupCollapsed && (
+                    <div className="divide-y divide-[var(--border-hairline)]/60">
+                      {visibleTasks.length === 0 ? (
+                        <div className="px-4 py-8 text-center text-[13px] text-[var(--ink-muted)]">
+                          {isRtl ? 'لا توجد مهام مجدولة مطابقة للبحث' : 'No scheduled tasks match your search'}
+                        </div>
+                      ) : (
+                        visibleTasks.map((task) => {
+                          const agent = agents.find((a) => a.id === task.agentId) ?? null;
+                          const freqSummary = t('scheduled.scheduler.summaryAt', {
+                            freq: t(`scheduled.scheduler.frequencies.${task.schedule.frequency}`),
+                            time: formatScheduleTime(task.schedule),
+                          });
+                          const nextRun = computeNextScheduledRun(task.schedule, locale);
+                          return (
+                            <div
+                              key={task.id}
+                              className="group grid grid-cols-1 items-center gap-2 px-3 py-3 transition hover:bg-[var(--surface-subtle)]/60 md:grid-cols-[minmax(220px,1.5fr)_minmax(130px,0.9fr)_minmax(180px,1.1fr)_minmax(110px,0.8fr)_minmax(96px,0.6fr)] md:gap-4"
+                            >
+                              {/* Task column */}
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                {task.priority !== 'none' && (
+                                  <TaskPriorityIcon priority={task.priority} />
+                                )}
+                                <Clock
+                                  className={cn(
+                                    'h-4 w-4 shrink-0',
+                                    task.enabled ? 'text-amber-500' : 'text-[var(--ink-muted)]'
+                                  )}
+                                />
+                                <span className="shrink-0 font-mono text-[12px] text-[var(--ink-muted)] tabular-nums">
+                                  {task.key}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'truncate text-[13.5px] font-medium',
+                                    task.enabled
+                                      ? 'text-[var(--ink-primary)]'
+                                      : 'text-[var(--ink-muted)] line-through'
+                                  )}
+                                >
+                                  {task.title}
+                                </span>
+                              </div>
+
+                              {/* Frequency column */}
+                              <div className="truncate text-[12.5px] text-[var(--ink-secondary)]">
+                                {freqSummary}
+                              </div>
+
+                              {/* Next run column */}
+                              <div className="flex flex-wrap items-baseline gap-1.5 text-[12.5px] tabular-nums">
+                                {task.enabled ? (
+                                  <>
+                                    <span className="font-semibold text-[var(--ink-primary)]">
+                                      {nextRun.dateLabel}
+                                    </span>
+                                    <span className="text-[var(--ink-muted)]">
+                                      {nextRun.relativeLabel}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-[var(--ink-muted)]">
+                                    {isRtl ? 'متوقف مؤقتاً' : 'Paused'}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Recent runs column */}
+                              <div className="text-[12.5px] text-[var(--ink-muted)]">
+                                {isRtl ? 'لا تشغيلات بعد' : 'No runs yet'}
+                              </div>
+
+                              {/* Assignee + subtle actions */}
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={task.enabled}
+                                  aria-label={t('scheduled.row.toggleAria', { title: task.title })}
+                                  onClick={() => onToggleScheduledTask(task.id)}
+                                  className={cn(
+                                    'relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full opacity-0 transition group-hover:opacity-100 focus:opacity-100',
+                                    task.enabled ? 'bg-[#FF6700]' : 'bg-[var(--border-strong)]'
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform',
+                                      task.enabled
+                                        ? isRtl
+                                          ? '-translate-x-4'
+                                          : 'translate-x-4'
+                                        : isRtl
+                                        ? '-translate-x-0.5'
+                                        : 'translate-x-0.5'
+                                    )}
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteScheduledTask(task.id)}
+                                  aria-label={t('scheduled.row.deleteAria', { title: task.title })}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] opacity-0 transition hover:bg-rose-500/10 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                                {agent ? (
+                                  <span
+                                    title={agent.name}
+                                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+                                    style={{ backgroundColor: agent.color }}
+                                  >
+                                    {agent.name.slice(0, 1).toUpperCase()}
+                                  </span>
+                                ) : (
+                                  <span className="text-[12px] text-[var(--ink-muted)]">—</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
               );
-            })}
+            })()}
           </div>
         )
       ) : (
@@ -445,7 +551,7 @@ export function ScheduledTab({
               onClick={(e) => e.stopPropagation()}
               role="dialog"
               aria-modal="true"
-              className="popover-surface w-full max-w-[660px] rounded-2xl overflow-visible"
+              className="popover-surface w-full max-w-[740px] rounded-2xl overflow-visible"
             >
               <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-2">
                 <input

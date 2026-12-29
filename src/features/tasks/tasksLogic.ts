@@ -20,6 +20,9 @@ import { tzOffset } from '@date-fns/tz';
 import type {
   AcceptanceCriterion,
   CalendarDayCell,
+  GoalFindingItem,
+  GoalItem,
+  GoalStatusFilter,
   ScheduleConfig,
   ScheduleFrequency,
   TaskDisplayOptions,
@@ -591,3 +594,363 @@ export function generateTaskAgentReply(params: {
     `Use the inline composer or **Create scheduled task** to turn this directly into a tracked item.`,
   ].join('\n\n');
 }
+
+/**
+ * Formats a relative timestamp label ("just now", "6 minutes ago", "2 hours ago") cleanly in EN or AR.
+ */
+export function formatRelativeTaskTime(
+  isoDate: string,
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): string {
+  const parsed = safeParseDate(isoDate);
+  if (!parsed) return isoDate;
+  const diffSec = Math.max(0, Math.floor((now.getTime() - parsed.getTime()) / 1000));
+
+  if (diffSec < 60) {
+    return locale === 'ar' ? 'الآن' : 'just now';
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    if (locale === 'ar') {
+      return diffMin === 1 ? 'منذ دقيقة' : `منذ ${diffMin} دقيقة`;
+    }
+    return diffMin === 1 ? '1 minute ago' : `${diffMin} minutes ago`;
+  }
+  const diffHrs = Math.floor(diffMin / 60);
+  if (diffHrs < 24) {
+    if (locale === 'ar') {
+      return diffHrs === 1 ? 'منذ ساعة' : `منذ ${diffHrs} ساعة`;
+    }
+    return diffHrs === 1 ? '1 hour ago' : `${diffHrs} hours ago`;
+  }
+  const diffDays = Math.floor(diffHrs / 24);
+  if (diffDays < 30) {
+    if (locale === 'ar') {
+      return diffDays === 1 ? 'منذ يوم' : `منذ ${diffDays} يوم`;
+    }
+    return diffDays === 1 ? '1 day ago' : `${diffDays} days ago`;
+  }
+  return formatShortTaskDate(isoDate, locale);
+}
+
+/**
+ * Determines whether a task instruction should show a "Show more" collapse toggle.
+ */
+export function shouldCollapseInstruction(instruction: string): boolean {
+  const trimmed = instruction.trim();
+  if (!trimmed) return false;
+  const lines = trimmed.split('\n').length;
+  return lines > 6 || trimmed.length > 380;
+}
+
+/**
+ * Returns an immutable subtask list with the target subtask's completion toggled.
+ */
+export function toggleTaskSubtaskList<T extends { id: string; completed: boolean }>(
+  subtasks: T[],
+  subtaskId: string
+): T[] {
+  return subtasks.map((item) =>
+    item.id === subtaskId ? { ...item, completed: !item.completed } : item
+  );
+}
+
+/**
+ * Filters goals by search query, agent assignment, and overview status pill tab.
+ */
+export function filterGoals(
+  goals: GoalItem[],
+  params: {
+    query: string;
+    agentId: string;
+    statusFilter: GoalStatusFilter;
+  }
+): GoalItem[] {
+  const cleanQuery = params.query.trim().toLowerCase();
+
+  return goals.filter((goal) => {
+    if (params.statusFilter === 'all' && goal.status === 'archived') {
+      return false;
+    }
+    if (params.statusFilter === 'needs_you' && goal.status !== 'paused') {
+      return false;
+    }
+    if (params.statusFilter === 'in_progress' && goal.status !== 'active') {
+      return false;
+    }
+    if (params.statusFilter === 'completed' && goal.status !== 'completed') {
+      return false;
+    }
+    if (params.statusFilter === 'archived' && goal.status !== 'archived') {
+      return false;
+    }
+
+    if (params.agentId !== 'all') {
+      if (goal.mainAgentId !== params.agentId && goal.executorAgentId !== params.agentId) {
+        return false;
+      }
+    }
+
+    if (!cleanQuery) return true;
+
+    return (
+      goal.title.toLowerCase().includes(cleanQuery) ||
+      goal.context.toLowerCase().includes(cleanQuery) ||
+      goal.key.toLowerCase().includes(cleanQuery)
+    );
+  });
+}
+
+/**
+ * Computes completed vs total tasks linked to a goal.
+ */
+export function computeGoalProgress(
+  goal: GoalItem,
+  workTasks: WorkTaskItem[]
+): { done: number; total: number; percent: number } {
+  const linked = workTasks.filter((task) => task.goalId === goal.id);
+  const total = linked.length;
+  const done = linked.filter((task) => task.status === 'completed').length;
+  const percent = total > 0 ? Math.round((done / total) * 100) : goal.status === 'completed' ? 100 : 0;
+  return { done, total, percent };
+}
+
+/**
+ * Formats a compact relative age string ("1m", "2h", "3d") matching the Goals list row.
+ */
+export function formatCompactRelativeTime(
+  isoDate: string,
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): string {
+  const parsed = safeParseDate(isoDate);
+  if (!parsed) return isoDate;
+  const diffMin = Math.max(1, Math.floor((now.getTime() - parsed.getTime()) / 60000));
+  if (diffMin < 60) {
+    return locale === 'ar' ? `${diffMin} د` : `${diffMin}m`;
+  }
+  const diffHrs = Math.floor(diffMin / 60);
+  if (diffHrs < 24) {
+    return locale === 'ar' ? `${diffHrs} س` : `${diffHrs}h`;
+  }
+  const diffDays = Math.floor(diffHrs / 24);
+  return locale === 'ar' ? `${diffDays} ي` : `${diffDays}d`;
+}
+
+export interface GoalDetailStats {
+  statusLabel: string;
+  tasksCount: number;
+  canAdvanceCount: number;
+  findingsCount: number;
+  spendAmountLabel: string;
+  spendCapLabel: string;
+  runtimeLabel: string;
+  lastActivityLabel: string;
+}
+
+/**
+ * Computes telemetry summary metrics for the Goal Detail hero strip.
+ */
+export function computeGoalDetailStats(
+  goal: GoalItem,
+  linkedTasks: WorkTaskItem[],
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): GoalDetailStats {
+  const statusMap: Record<GoalItem['status'], { ar: string; en: string }> = {
+    active: { ar: 'قيد المتابعة', en: 'Pursuing' },
+    paused: { ar: 'متوقف مؤقتاً', en: 'Paused' },
+    completed: { ar: 'مكتمل', en: 'Completed' },
+    archived: { ar: 'مؤرشف', en: 'Archived' },
+  };
+  const statusLabel = locale === 'ar' ? statusMap[goal.status].ar : statusMap[goal.status].en;
+
+  const tasksCount = linkedTasks.length;
+  const canAdvanceCount = linkedTasks.filter(
+    (t) => t.status === 'backlog' || t.status === 'in_progress' || t.status === 'pending_review'
+  ).length;
+  const findingsCount = goal.findings?.length ?? 0;
+
+  const spendAmountLabel = '$0';
+  const spendCapLabel =
+    goal.costBudget && goal.costBudget > 0
+      ? `$${goal.costBudget}`
+      : locale === 'ar'
+      ? 'بدون حد'
+      : 'Uncapped';
+
+  const parsedStart = safeParseDate(goal.createdAt);
+  const diffSec = parsedStart ? Math.max(0, Math.floor((now.getTime() - parsedStart.getTime()) / 1000)) : 0;
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  const runtimeLabel =
+    mins > 0
+      ? locale === 'ar'
+        ? `${mins} د ${secs} ث`
+        : `${mins}m ${secs}s`
+      : locale === 'ar'
+      ? `${Math.max(1, secs)} ث`
+      : `${Math.max(1, secs)}s`;
+
+  const lastIso = goal.updatedAt ?? linkedTasks[0]?.createdAt ?? goal.createdAt;
+  const lastActivityLabel = formatRelativeTaskTime(lastIso, locale, now);
+
+  return {
+    statusLabel,
+    tasksCount,
+    canAdvanceCount,
+    findingsCount,
+    spendAmountLabel,
+    spendCapLabel,
+    runtimeLabel,
+    lastActivityLabel,
+  };
+}
+
+export interface GoalExplorationMapData {
+  questionNode: {
+    id: string;
+    title: string;
+    answered: boolean;
+  };
+  taskNodes: Array<{
+    id: string;
+    title: string;
+    contextSnippet: string;
+    status: WorkTaskStatus;
+    roundNumber: number;
+    runtimeLabel: string;
+  }>;
+  findingNodes: GoalFindingItem[];
+}
+
+/**
+ * Builds normalized exploration map nodes (root Question -> Task nodes -> Finding nodes) for GoalDetailView.
+ */
+export function buildGoalExplorationNodes(
+  goal: GoalItem,
+  linkedTasks: WorkTaskItem[],
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): GoalExplorationMapData {
+  const answered = linkedTasks.some((t) => t.status === 'completed');
+  return {
+    questionNode: {
+      id: `q-${goal.id}`,
+      title: goal.title,
+      answered,
+    },
+    taskNodes: linkedTasks.map((task, idx) => {
+      const parsed = safeParseDate(task.createdAt);
+      const diffSec = parsed ? Math.max(1, Math.floor((now.getTime() - parsed.getTime()) / 1000)) : 12;
+      const mins = Math.floor(diffSec / 60);
+      const secs = diffSec % 60;
+      const runtimeLabel =
+        mins > 0
+          ? locale === 'ar'
+            ? `${mins} د ${secs} ث`
+            : `${mins}m ${secs}s`
+          : locale === 'ar'
+          ? `${secs} ث`
+          : `${secs}s`;
+      const rawSnippet = task.instruction.trim() || task.title;
+      return {
+        id: task.id,
+        title: task.title,
+        contextSnippet: rawSnippet.length > 56 ? `${rawSnippet.slice(0, 56).trim()}...` : rawSnippet,
+        status: task.status,
+        roundNumber: Math.max(1, goal.completedRounds || idx + 1),
+        runtimeLabel,
+      };
+    }),
+    findingNodes: goal.findings ?? [],
+  };
+}
+
+export interface NextScheduledRunInfo {
+  dateLabel: string;
+  relativeLabel: string;
+}
+
+/**
+ * Computes the next scheduled execution timestamp and localized date + relative labels.
+ */
+export function computeNextScheduledRun(
+  schedule: ScheduleConfig,
+  locale: 'ar' | 'en',
+  now: Date = new Date()
+): NextScheduledRunInfo {
+  let target: Date | null = null;
+
+  if (schedule.frequency === 'hourly') {
+    const candidate = new Date(now);
+    candidate.setMinutes(schedule.minute, 0, 0);
+    if (candidate.getTime() <= now.getTime()) {
+      candidate.setHours(candidate.getHours() + 1);
+    }
+    target = candidate;
+  } else {
+    for (let dayOffset = 0; dayOffset <= 35; dayOffset += 1) {
+      const candidateDay = addDays(startOfDay(now), dayOffset);
+      if (!doesScheduleOccurOnDate(schedule, candidateDay)) continue;
+      const candidate = new Date(candidateDay);
+      candidate.setHours(schedule.hour, schedule.minute, 0, 0);
+      if (candidate.getTime() > now.getTime()) {
+        target = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!target) {
+    target = addDays(startOfDay(now), 1);
+    target.setHours(schedule.hour, schedule.minute, 0, 0);
+  }
+
+  const timePart = formatScheduleTime(schedule);
+  let shortDate: string;
+  try {
+    shortDate = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+    }).format(target);
+  } catch {
+    shortDate = format(target, 'MMM d');
+  }
+  const dateLabel = `${shortDate} ${timePart}`;
+
+  const diffMin = Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
+  let relativeLabel: string;
+  if (diffMin < 60) {
+    relativeLabel = locale === 'ar' ? `خلال ${diffMin} دقيقة` : `in ${diffMin} minutes`;
+  } else {
+    const diffHrs = Math.round(diffMin / 60);
+    if (diffHrs < 48) {
+      relativeLabel =
+        locale === 'ar'
+          ? diffHrs === 1
+            ? 'خلال ساعة'
+            : `خلال ${diffHrs} ساعة`
+          : diffHrs === 1
+          ? 'in 1 hour'
+          : `in ${diffHrs} hours`;
+    } else {
+      const diffDays = Math.round(diffHrs / 24);
+      relativeLabel =
+        locale === 'ar'
+          ? diffDays === 1
+            ? 'خلال يوم'
+            : `خلال ${diffDays} يوم`
+          : diffDays === 1
+          ? 'in 1 day'
+          : `in ${diffDays} days`;
+    }
+  }
+
+  return { dateLabel, relativeLabel };
+}
+
+
+
+

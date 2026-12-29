@@ -4,6 +4,7 @@ import {
   applyInstructionSlashCommand,
   buildAgentGreeting,
   buildTokenActivityGrid,
+  buildWorkTaskPayloadFromTemplate,
   computeAgentProfileMetrics,
   computeAgentUsageStatistics,
   cycleAgentSearchScope,
@@ -17,6 +18,7 @@ import {
   filterAgentTopics,
   filterAgentWorkTasks,
   formatAttachmentBytes,
+  formatTaskScheduleCountdown,
   formatUsdCost,
   generateCharacterCardDraft,
   getAgentTaskTemplateBatch,
@@ -835,4 +837,28 @@ test('workspace knowledge base helpers filter active agent KBs and sort cleanly'
 
   assert.deepEqual(resolveAgentWorkspaceKbItems({}, docs), []);
 });
+
+test('buildWorkTaskPayloadFromTemplate populates schedule, full instruction, and countdown', () => {
+  const morningTpl = AGENT_TASK_TEMPLATES[0];
+  const enPayload = buildWorkTaskPayloadFromTemplate(morningTpl, 'axoz', 'en');
+  assert.equal(enPayload.title, 'Morning ritual');
+  assert.equal(enPayload.status, 'scheduled');
+  assert.equal(enPayload.scheduleLabel, 'Daily at 07:00');
+  assert.match(enPayload.instruction, /Google Calendar/);
+
+  const arPayload = buildWorkTaskPayloadFromTemplate(morningTpl, 'axoz', 'ar');
+  assert.equal(arPayload.title, 'طقوس الصباح');
+  assert.equal(arPayload.status, 'scheduled');
+  assert.equal(arPayload.scheduleLabel, 'يومياً 07:00');
+
+  const unscheduledTpl = AGENT_TASK_TEMPLATES[6];
+  const backlogPayload = buildWorkTaskPayloadFromTemplate(unscheduledTpl, 'axoz', 'en');
+  assert.equal(backlogPayload.status, 'backlog');
+  assert.equal(backlogPayload.scheduleLabel, null);
+
+  const now = new Date(2026, 11, 29, 6, 30, 0);
+  assert.equal(formatTaskScheduleCountdown('Daily at 07:00', 'en', now), 'Next run in 00:30:00');
+  assert.equal(formatTaskScheduleCountdown('يومياً 07:00', 'ar', now), 'التشغيل القادم خلال 00:30:00');
+});
+
 

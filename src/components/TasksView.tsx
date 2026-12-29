@@ -24,9 +24,11 @@ import {
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { cn } from '../utils/cn';
 import { GoalsTab } from '../features/tasks/components/GoalsTab';
+import { GoalDetailView } from '../features/tasks/components/GoalDetailView';
 import { ScheduledTab } from '../features/tasks/components/ScheduledTab';
 import { TaskAgentDrawer } from '../features/tasks/components/TaskAgentDrawer';
 import { TaskComposerCard } from '../features/tasks/components/TaskComposerCard';
+import { TaskDetailView } from '../features/tasks/components/TaskDetailView';
 import {
   TaskDisplayPopover,
   TaskFilterPopover,
@@ -69,9 +71,19 @@ export function TasksView() {
     isTaskAgentDrawerOpen,
     addWorkTask,
     updateWorkTaskStatus,
+    updateWorkTask,
+    addTaskSubtask,
+    toggleTaskSubtask,
+    deleteTaskSubtask,
+    addTaskComment,
+    runWorkTask,
     deleteWorkTask,
     addTaskLabel,
     addGoal,
+    updateGoal,
+    updateGoalStatus,
+    addGoalActivity,
+    addGoalFinding,
     deleteGoal,
     addScheduledTask,
     toggleScheduledTask,
@@ -84,6 +96,10 @@ export function TasksView() {
   } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<TasksViewTab>('tasks');
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [goalCreateTrigger, setGoalCreateTrigger] = useState(0);
+  const [scheduledCreateTrigger, setScheduledCreateTrigger] = useState(0);
   const [scheduledLayout, setScheduledLayout] = useState<ScheduledLayoutMode>('list');
   const drawerOpen = isTaskAgentDrawerOpen;
   const setDrawerOpen = (value: boolean | ((prev: boolean) => boolean)) => {
@@ -101,6 +117,12 @@ export function TasksView() {
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
 
   const composerInputRef = useRef<HTMLInputElement | null>(null);
+  const selectedTask = selectedTaskId
+    ? workTasks.find((task) => task.id === selectedTaskId) ?? null
+    : null;
+  const selectedGoal = selectedGoalId
+    ? goals.find((goal) => goal.id === selectedGoalId) ?? null
+    : null;
 
   useEffect(() => {
     if (!openStatusRowId && !openRowMenuId) return;
@@ -185,7 +207,98 @@ export function TasksView() {
       dir={isRtl ? 'rtl' : 'ltr'}
       className="flex h-full w-full overflow-hidden bg-[var(--surface-canvas)]"
     >
-      {/* Main Tasks / Goals / Scheduled column */}
+      {/* Main Tasks / Goals / Scheduled column (or Task Detail view) */}
+      {selectedTask && activeTab === 'tasks' ? (
+        <TaskDetailView
+          task={selectedTask}
+          agents={agents}
+          folders={folders}
+          goals={goals}
+          allLabels={taskLabels}
+          currentUserLabel={settings.displayName}
+          drawerOpen={drawerOpen}
+          isRtl={isRtl}
+          onBack={() => setSelectedTaskId(null)}
+          onBackWithSearch={() => {
+            setSelectedTaskId(null);
+            setSearchOpen(true);
+          }}
+          onToggleDrawer={() => setDrawerOpen((v) => !v)}
+          onUpdateTask={updateWorkTask}
+          onUpdateStatus={updateWorkTaskStatus}
+          onCreateLabel={addTaskLabel}
+          onDuplicateTask={(taskToDup) =>
+            addWorkTask({
+              title: taskToDup.title,
+              instruction: taskToDup.instruction,
+              status: taskToDup.status,
+              priority: taskToDup.priority,
+              labels: [...taskToDup.labels],
+              projectId: taskToDup.projectId,
+              agentId: taskToDup.agentId,
+              attachments: [...taskToDup.attachments],
+              goalId: taskToDup.goalId ?? null,
+              modelId: taskToDup.modelId ?? null,
+              scheduleLabel: taskToDup.scheduleLabel ?? null,
+            })
+          }
+          onDeleteTask={deleteWorkTask}
+          onAddSubtask={addTaskSubtask}
+          onToggleSubtask={toggleTaskSubtask}
+          onDeleteSubtask={deleteTaskSubtask}
+          onAddComment={(taskId, content) =>
+            addTaskComment(taskId, content, settings.displayName || 'You')
+          }
+          onRunTask={(taskId) => runWorkTask(taskId, settings.displayName || 'You')}
+        />
+      ) : selectedGoal && activeTab === 'goals' ? (
+        <GoalDetailView
+          goal={selectedGoal}
+          linkedTasks={workTasks.filter((t) => t.goalId === selectedGoal.id)}
+          agents={agents}
+          isRtl={isRtl}
+          onBack={() => setSelectedGoalId(null)}
+          onUpdateGoal={updateGoal}
+          onUpdateGoalStatus={updateGoalStatus}
+          onDeleteGoal={(id) => {
+            deleteGoal(id);
+            setSelectedGoalId(null);
+          }}
+          onSelectTask={(taskId) => {
+            setSelectedGoalId(null);
+            setSelectedTaskId(taskId);
+            setActiveTab('tasks');
+          }}
+          onCreateLinkedTask={(goalId, title) => {
+            addWorkTask({
+              title,
+              instruction: '',
+              status: 'in_progress',
+              priority: 'none',
+              labels: [],
+              projectId: null,
+              agentId: selectedGoal.mainAgentId,
+              attachments: [],
+              goalId,
+            });
+            addGoalActivity(goalId, {
+              kind: 'linked_task',
+              authorName: settings.displayName || 'Workspace User',
+              message: title,
+            });
+          }}
+          onAddComment={(goalId, message) =>
+            addGoalActivity(goalId, {
+              kind: 'comment',
+              authorName: settings.displayName || 'Workspace User',
+              message,
+            })
+          }
+          onAddFinding={(goalId, title, summary) =>
+            addGoalFinding(goalId, { title, summary })
+          }
+        />
+      ) : (
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Responsive header bar engineered to prevent overlap even when drawer is open */}
         <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 pt-12 sm:px-6 lg:pt-0">
@@ -220,8 +333,19 @@ export function TasksView() {
             })}
           </nav>
 
-          {/* Right/End Controls: Conditional List/Calendar + Search + Filter + Display + Lang + Drawer */}
+          {/* Right/End Controls: + Create goal on Goals tab (matching 1-overview.png) or Search/Filter/Display/Drawer */}
           <div className="flex flex-wrap items-center gap-1.5 py-1.5 ms-auto">
+            {activeTab === 'goals' ? (
+              <button
+                type="button"
+                onClick={() => setGoalCreateTrigger((c) => c + 1)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-[12.5px] font-medium text-[var(--ink-primary)] shadow-xs transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isRtl ? 'إنشاء هدف' : 'Create goal'}</span>
+              </button>
+            ) : (
+              <>
             {activeTab === 'scheduled' && (
               <div className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-0.5 shrink-0">
                 <button
@@ -301,13 +425,27 @@ export function TasksView() {
               isRtl={isRtl}
             />
 
-            {/* Quick-add task button */}
-            {activeTab === 'tasks' && (
+            {/* Quick-add task / scheduled button */}
+            {(activeTab === 'tasks' || activeTab === 'scheduled') && (
               <button
                 type="button"
-                onClick={() => quickAddToStatus(composerDefaultStatus)}
-                aria-label={t('tasksModule.row.quickAddAria')}
-                title={t('tasksModule.row.quickAddAria')}
+                onClick={() => {
+                  if (activeTab === 'scheduled') {
+                    setScheduledCreateTrigger((c) => c + 1);
+                  } else {
+                    quickAddToStatus(composerDefaultStatus);
+                  }
+                }}
+                aria-label={
+                  activeTab === 'scheduled'
+                    ? t('scheduled.createButton')
+                    : t('tasksModule.row.quickAddAria')
+                }
+                title={
+                  activeTab === 'scheduled'
+                    ? t('scheduled.createButton')
+                    : t('tasksModule.row.quickAddAria')
+                }
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
               >
                 <Plus className="h-4 w-4" strokeWidth={1.85} />
@@ -345,6 +483,8 @@ export function TasksView() {
             >
               <PanelRightOpen className="h-4 w-4" strokeWidth={1.85} />
             </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -456,9 +596,13 @@ export function TasksView() {
                                     <TaskPriorityIcon priority={task.priority} />
                                   )}
                                 </div>
-                                <div className="text-[13px] font-medium leading-snug text-[var(--ink-primary)]">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedTaskId(task.id)}
+                                  className="text-start text-[13px] font-medium leading-snug text-[var(--ink-primary)] hover:underline"
+                                >
                                   {task.title}
-                                </div>
+                                </button>
                                 <div className="flex items-center justify-between gap-2 pt-0.5">
                                   <div className="flex flex-wrap gap-1">
                                     {task.labels.slice(0, 2).map((lbl) => (
@@ -695,16 +839,18 @@ export function TasksView() {
                                       {task.key}
                                     </span>
 
-                                    <span
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedTaskId(task.id)}
                                       className={cn(
-                                        'truncate text-[13.5px] font-medium',
+                                        'truncate text-start text-[13.5px] font-medium hover:underline',
                                         task.status === 'completed' || task.status === 'canceled'
                                           ? 'text-[var(--ink-muted)] line-through'
                                           : 'text-[var(--ink-primary)]'
                                       )}
                                     >
                                       {task.title}
-                                    </span>
+                                    </button>
 
                                     {task.labels.slice(0, 2).map((lbl) => (
                                       <span
@@ -756,9 +902,13 @@ export function TasksView() {
           {activeTab === 'goals' && (
             <GoalsTab
               goals={goals}
+              workTasks={workTasks}
               agents={agents}
               isRtl={isRtl}
+              createTrigger={goalCreateTrigger}
+              onSelectGoal={(id) => setSelectedGoalId(id)}
               onCreateGoal={addGoal}
+              onUpdateGoalStatus={updateGoalStatus}
               onDeleteGoal={deleteGoal}
             />
           )}
@@ -772,6 +922,8 @@ export function TasksView() {
               allLabels={taskLabels}
               onCreateLabel={addTaskLabel}
               isRtl={isRtl}
+              createTrigger={scheduledCreateTrigger}
+              filterQuery={filters.searchQuery}
               onCreateScheduledTask={addScheduledTask}
               onToggleScheduledTask={toggleScheduledTask}
               onDeleteScheduledTask={deleteScheduledTask}
@@ -779,6 +931,7 @@ export function TasksView() {
           )}
         </div>
       </div>
+      )}
 
       {/* Split-pane Task Agent Side Drawer */}
       <TaskAgentDrawer

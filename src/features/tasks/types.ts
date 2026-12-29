@@ -49,6 +49,28 @@ export type TaskSortBy =
 /** Visibility window for completed and canceled tasks. */
 export type TaskCompletedRange = 'none' | 'day' | 'week' | 'month' | 'all';
 
+/** Individual subtask checklist item belonging to a WorkTaskItem. */
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+/** Activity feed entry on a task detail page (execution run, comment, or creation audit). */
+export interface TaskActivityItem {
+  id: string;
+  kind: 'run' | 'comment' | 'created';
+  authorName: string;
+  agentId?: string | null;
+  runNumber?: number;
+  status?: WorkTaskStatus;
+  summary?: string;
+  loopLabel?: string;
+  durationLabel?: string;
+  verificationLabel?: string;
+  createdAt: string;
+}
+
 /** Core task record rendered inside the grouped Tasks list. */
 export interface WorkTaskItem {
   /** Opaque internal unique ID. */
@@ -71,6 +93,24 @@ export interface WorkTaskItem {
   /** ISO date string (YYYY-MM-DD or full ISO timestamp). */
   createdAt: string;
   dueDate: string | null;
+  /** Optional linked goal ID ("Part of goal"). */
+  goalId?: string | null;
+  /** Optional execution model ID override. */
+  modelId?: string | null;
+  /** Optional human-readable schedule preset or cron label. */
+  scheduleLabel?: string | null;
+  /** Optional acceptance goal summary text. */
+  acceptanceSummary?: string | null;
+  /** Optional verification state badge text. */
+  verificationStatus?: 'awaiting' | 'verified' | 'failed';
+  /** Optional starred state. */
+  starred?: boolean;
+  /** Optional archived state. */
+  archived?: boolean;
+  /** Optional task checklist items. */
+  subtasks?: TaskSubtask[];
+  /** Optional activity log entries (runs & comments). */
+  activities?: TaskActivityItem[];
 }
 
 /** Verifiable acceptance criterion attached to a Goal execution plan. */
@@ -88,6 +128,24 @@ export interface AcceptanceCriterion {
   required: boolean;
 }
 
+/** Activity entry recorded on a Goal detail timeline. */
+export interface GoalActivityItem {
+  id: string;
+  kind: 'created' | 'linked_task' | 'planner' | 'question' | 'status' | 'comment';
+  authorName: string;
+  message: string;
+  statusLabel?: string;
+  createdAt: string;
+}
+
+/** Finding / deliverable note produced while pursuing a Goal. */
+export interface GoalFindingItem {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+}
+
 /** Autonomous goal record configured through the 2-step creation wizard. */
 export interface GoalItem {
   id: string;
@@ -101,10 +159,18 @@ export interface GoalItem {
   /** Maximum spend in USD, or null for no cap. */
   costBudget: number | null;
   attachments: ChatAttachment[];
-  status: 'active' | 'paused' | 'completed';
+  status: 'active' | 'paused' | 'completed' | 'archived';
   createdAt: string;
   completedRounds: number;
+  starred?: boolean;
+  targetMetric?: string | null;
+  findings?: GoalFindingItem[];
+  activities?: GoalActivityItem[];
+  updatedAt?: string;
 }
+
+/** Filter pill tabs on the Goals overview screen. */
+export type GoalStatusFilter = 'all' | 'needs_you' | 'in_progress' | 'completed' | 'archived';
 
 /** Schedule configuration for automated recurring tasks. */
 export interface ScheduleConfig {
