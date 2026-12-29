@@ -2,8 +2,8 @@ export type NavView =
   | 'home'
   | 'tasks'
   | 'library'
-  | 'generation'
   | 'skills'
+  | 'inbox'
   | 'memory'
   | 'market';
 
@@ -38,16 +38,6 @@ export interface MemoryItem {
   content: string;
   category: 'تفضيل' | 'مشروع' | 'سياق' | 'ملاحظة';
   updatedAt: string;
-}
-
-export interface GenerationJobItem {
-  id: string;
-  prompt: string;
-  modelId: string;
-  format: 'صورة' | 'تصميم' | 'مخطط' | 'فيديو';
-  aspectRatio: '1:1' | '16:9' | '4:3' | '9:16';
-  status: 'مكتمل' | 'قيد المراجعة';
-  createdAt: string;
 }
 
 export type ModelCategory = 'عام' | 'برمجة' | 'صور' | 'فيديو' | 'تحليل';

@@ -1,0 +1,228 @@
+/**
+ * @file src/features/library/seed.ts
+ * @description Deterministic seed data for the Axoz Library module matching the reference workspace.
+ */
+
+import type {
+  DriveFileItem,
+  KnowledgeBaseItem,
+  LibraryAttachmentItem,
+  LibraryDoc,
+  LibraryModuleState,
+  WorkArtifactItem,
+} from './types';
+import { createInitialStorageChannels } from './storageLogic';
+
+export const DEFAULT_KNOWLEDGE_BASES: KnowledgeBaseItem[] = [
+  {
+    id: 'kb-1',
+    name: '1',
+    description: '44',
+    coverPresetId: 'warm-mint',
+    customCoverUrl: null,
+    favorite: false,
+    isAgentKb: false,
+    createdAt: '2026-12-29T10:00:00.000Z',
+    updatedAt: '2026-12-29T14:55:00.000Z',
+    connectedSources: [],
+  },
+  {
+    id: 'kb-4',
+    name: '4',
+    description: '',
+    coverPresetId: 'cobalt-violet',
+    customCoverUrl: null,
+    favorite: false,
+    isAgentKb: false,
+    createdAt: '2026-12-28T20:00:00.000Z',
+    updatedAt: '2026-12-28T22:50:00.000Z',
+    connectedSources: [],
+  },
+];
+
+export const DEFAULT_LIBRARY_DOCS: LibraryDoc[] = [
+  {
+    id: 'doc-untitled',
+    title: 'Untitled',
+    content: '',
+    locationLabel: 'My docs',
+    kbId: null,
+    folderId: null,
+    creator: 'Alaa',
+    createdByMe: true,
+    createdAt: '2026-12-29T16:57:00.000Z',
+    updatedAt: '2026-12-29T16:57:00.000Z',
+    favorite: false,
+    fullWidth: false,
+    visibility: 'private',
+    views: 0,
+    sizeBytes: 128,
+    orderIndex: 0,
+    versions: [
+      {
+        id: 'ver-u1',
+        savedAt: '2026-12-29T16:57:00.000Z',
+        title: 'Untitled',
+        content: '',
+        author: 'Alaa',
+      },
+    ],
+  },
+  {
+    id: 'doc-arabic-untitled',
+    title: 'بدون عنوان',
+    content: 'مساحة كتابة نظيفة تدعم العربية والإنجليزية مع أوامر الذكاء الاصطناعي عبر "/".',
+    locationLabel: 'My docs',
+    kbId: null,
+    folderId: null,
+    creator: 'Alaa',
+    createdByMe: true,
+    createdAt: '2026-12-29T00:42:00.000Z',
+    updatedAt: '2026-12-29T00:42:00.000Z',
+    favorite: false,
+    fullWidth: false,
+    visibility: 'private',
+    views: 0,
+    sizeBytes: 248,
+    orderIndex: 1,
+    versions: [
+      {
+        id: 'ver-a1',
+        savedAt: '2026-12-29T00:42:00.000Z',
+        title: 'بدون عنوان',
+        content: 'مساحة كتابة نظيفة تدعم العربية والإنجليزية مع أوامر الذكاء الاصطناعي عبر "/".',
+        author: 'Alaa',
+      },
+    ],
+  },
+];
+
+export const DEFAULT_DRIVE_FILES: DriveFileItem[] = [
+  {
+    id: 'drive-notes-png',
+    name: 'axoz-notes.png',
+    category: 'images',
+    mimeType: 'image/png',
+    sizeBytes: 48200,
+    createdAt: '2026-12-29T00:50:00.000Z',
+    updatedAt: '2026-12-29T00:50:00.000Z',
+    kbId: null,
+    folderId: null,
+    source: 'uploaded',
+    storageProvider: 'axoz',
+    orderIndex: 0,
+  },
+];
+
+export const DEFAULT_LIBRARY_ATTACHMENTS: LibraryAttachmentItem[] = [
+  {
+    id: 'att-browser-shot',
+    name: 'browser-screenshot-176701.png',
+    group: 'chats',
+    sizeBytes: 28876,
+    createdAt: '2026-12-29',
+    usageLabel: 'Not used anywhere you can open',
+    kind: 'image',
+  },
+  {
+    id: 'att-avatar-webp',
+    name: 'avatar.webp',
+    group: 'avatars',
+    sizeBytes: 46489,
+    createdAt: '2026-12-29',
+    usageLabel: 'Project icon',
+    kind: 'image',
+  },
+];
+
+export const DEFAULT_WORKS_ITEMS: WorkArtifactItem[] = [
+  {
+    id: 'work-doc-1',
+    kind: 'document',
+    keyLabel: 'Document',
+    title: 'بيان تعيين رئيس مساحة CISO / Security Manager — Tamim',
+    agentId: 'supervisor',
+    agentName: 'Supervisor',
+    agentColor: '#0ea58a',
+    createdAt: 'Dec 29',
+    tokensLabel: '131K tokens',
+    excerpt: 'هلا',
+    bodyPreview: '| بيان التعيين — رئيس مساحة أمن المعلومات | البند | التفاصيل ##',
+  },
+  {
+    id: 'work-task-2',
+    kind: 'task',
+    keyLabel: 'Task T-2',
+    title: 'عربي',
+    status: 'backlog',
+    agentId: 'tamim',
+    agentName: 'Tamim',
+    agentColor: '#ff4274',
+    createdAt: 'Dec 29',
+    tokensLabel: '316K tokens',
+    excerpt: 'هات مهام اليوم يا تميم من تيك تيك ثم ضعها في المهام...',
+    bodyPreview: 'مهمة اليوم من TickTick (مشروع Study_Space) — 2026-12-29.',
+  },
+  {
+    id: 'work-task-3',
+    kind: 'task',
+    keyLabel: 'Task T-3',
+    title: 'إنجليزي',
+    status: 'backlog',
+    agentId: 'tamim',
+    agentName: 'Tamim',
+    agentColor: '#ff4274',
+    createdAt: 'Dec 29',
+    tokensLabel: '316K tokens',
+    excerpt: 'هات مهام اليوم يا تميم من تيك تيك ثم ضعها في المهام...',
+    bodyPreview: 'مهمة اليوم من TickTick (مشروع Study_Space) — 2026-12-29.',
+  },
+  {
+    id: 'work-task-5',
+    kind: 'task',
+    keyLabel: 'Task T-5',
+    title: 'تاريخ',
+    status: 'backlog',
+    agentId: 'tamim',
+    agentName: 'Tamim',
+    agentColor: '#ff4274',
+    createdAt: 'Dec 29',
+    tokensLabel: '316K tokens',
+    excerpt: 'هات مهام اليوم يا تميم من تيك تيك ثم ضعها في المهام...',
+    bodyPreview: 'مهمة اليوم من TickTick (مشروع Study_Space) — 2026-12-29.',
+  },
+  {
+    id: 'work-task-4',
+    kind: 'task',
+    keyLabel: 'Task T-4',
+    title: 'رياضيات',
+    status: 'backlog',
+    agentId: 'tamim',
+    agentName: 'Tamim',
+    agentColor: '#ff4274',
+    createdAt: 'Dec 29',
+    tokensLabel: '316K tokens',
+    excerpt: 'هات مهام اليوم يا تميم من تيك تيك ثم ضعها في المهام...',
+    bodyPreview: 'مهمة اليوم من TickTick (مشروع Study_Space) — 2026-12-29.',
+  },
+];
+
+export function createInitialLibraryModuleState(): LibraryModuleState {
+  return {
+    libraryDocs: DEFAULT_LIBRARY_DOCS,
+    knowledgeBases: DEFAULT_KNOWLEDGE_BASES,
+    kbFolders: [],
+    driveFiles: DEFAULT_DRIVE_FILES,
+    libraryAttachments: DEFAULT_LIBRARY_ATTACHMENTS,
+    pageAgentTopics: [],
+    librarySidebarWidth: 256,
+    librarySidebarCollapsed: false,
+    pageAgentDrawerWidth: 360,
+    pageAgentDrawerOpen: false,
+    myDocsPanelWidth: 264,
+    mainSidebarWidth: 248,
+    mainSidebarCollapsed: false,
+    installedStorageIds: [],
+    storageChannels: createInitialStorageChannels(),
+  };
+}

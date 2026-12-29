@@ -16,7 +16,6 @@ import type {
   ChatAttachment,
   Conversation,
   ExecutionTarget,
-  GenerationJobItem,
   LibraryItem,
   MemoryItem,
   NavView,
@@ -51,6 +50,26 @@ import type {
   WorkTaskPriority,
   WorkTaskStatus,
 } from '../features/tasks/types';
+import { createInitialLibraryModuleState } from '../features/library/seed';
+import { generatePageAgentDraft, inferDriveCategoryFromFile } from '../features/library/libraryLogic';
+import {
+  buildSampleFilesForProvider,
+  createInitialStorageChannels,
+  getProviderMeta,
+  transferDriveFile,
+} from '../features/library/storageLogic';
+import type {
+  DriveFileItem,
+  ExternalStorageProviderId,
+  KnowledgeBaseFolder,
+  KnowledgeBaseItem,
+  LibraryAttachmentItem,
+  LibraryDoc,
+  LibraryModuleState,
+  PageAgentTopic,
+  StorageChannelState,
+  StorageProviderId,
+} from '../features/library/types';
 
 interface WorkspaceState {
   activeView: NavView;
@@ -71,7 +90,6 @@ interface WorkspaceState {
   library: LibraryItem[];
   skills: SkillItem[];
   memories: MemoryItem[];
-  generationJobs: GenerationJobItem[];
   sidebarLayout: SidebarLayoutConfig;
   installedMarketIds: string[];
   settings: AppSettings;
@@ -85,6 +103,26 @@ interface WorkspaceState {
   taskAgentTopics: TaskAgentTopic[];
   activeTaskAgentTopicId: string | null;
   taskDisplayOptions: TaskDisplayOptions;
+
+  // Library module state
+  libraryDocs: LibraryDoc[];
+  knowledgeBases: KnowledgeBaseItem[];
+  kbFolders: KnowledgeBaseFolder[];
+  driveFiles: DriveFileItem[];
+  libraryAttachments: LibraryAttachmentItem[];
+  pageAgentTopics: PageAgentTopic[];
+  librarySidebarWidth: number;
+  librarySidebarCollapsed: boolean;
+  pageAgentDrawerWidth: number;
+  pageAgentDrawerOpen: boolean;
+  myDocsPanelWidth: number;
+  mainSidebarWidth: number;
+  mainSidebarCollapsed: boolean;
+  installedStorageIds: ExternalStorageProviderId[];
+  storageChannels: Record<ExternalStorageProviderId, StorageChannelState>;
+  marketTab: 'agents' | 'integrations';
+  highlightedIntegrationId: ExternalStorageProviderId | null;
+  libraryLaunchTarget: 'drive-channels' | 'drive-all' | null;
 
   // UI modal state (ephemeral, excluded from persist via partialize)
   isAddAgentOpen: boolean;
@@ -132,9 +170,6 @@ interface WorkspaceState {
   addMemory: (item: Omit<MemoryItem, 'id' | 'updatedAt'>) => void;
   deleteMemory: (id: string) => void;
 
-  addGenerationJob: (item: Omit<GenerationJobItem, 'id' | 'createdAt' | 'status'>) => void;
-  deleteGenerationJob: (id: string) => void;
-
   setSidebarLayout: (layout: SidebarLayoutConfig) => void;
 
   // Extended Tasks, Goals & Scheduled feature actions
@@ -170,6 +205,55 @@ interface WorkspaceState {
     webSearchMode: WebSearchMode;
     locale: 'ar' | 'en';
   }) => void;
+
+  // Library module actions
+  createLibraryDoc: (params?: { kbId?: string | null; title?: string; locale?: 'ar' | 'en' }) => string;
+  updateLibraryDoc: (docId: string, partial: Partial<LibraryDoc>) => void;
+  renameLibraryDoc: (docId: string, title: string) => void;
+  duplicateLibraryDoc: (docId: string) => string | null;
+  toggleFavoriteLibraryDoc: (docId: string) => void;
+  deleteLibraryDoc: (docId: string) => void;
+  restoreDocVersion: (docId: string, versionId: string) => void;
+  createKnowledgeBase: (payload: {
+    name: string;
+    description: string;
+    coverPresetId: string;
+    customCoverUrl: string | null;
+  }) => string;
+  updateKnowledgeBase: (kbId: string, partial: Partial<KnowledgeBaseItem>) => void;
+  toggleFavoriteKnowledgeBase: (kbId: string) => void;
+  deleteKnowledgeBase: (kbId: string) => void;
+  connectKbNotion: (kbId: string) => void;
+  createKbFolder: (kbId: string, name: string) => void;
+  addDriveFiles: (
+    files: Array<{ name: string; size: number; type: string; previewUrl?: string }>,
+    kbId: string | null,
+    storageProvider?: StorageProviderId
+  ) => void;
+  deleteDriveFiles: (ids: string[]) => void;
+  deleteLibraryAttachment: (id: string) => void;
+  toggleInstallStorageIntegration: (providerId: ExternalStorageProviderId) => void;
+  approveStorageChannelConsent: (providerId: ExternalStorageProviderId) => void;
+  revokeStorageChannelConsent: (providerId: ExternalStorageProviderId) => void;
+  syncStorageChannel: (providerId: ExternalStorageProviderId) => void;
+  transferDriveFileAction: (payload: {
+    fileId: string;
+    targetProvider: StorageProviderId;
+    mode: 'move' | 'copy';
+  }) => void;
+  setMarketTab: (tab: 'agents' | 'integrations') => void;
+  openMarketForStorageIntegration: (providerId?: ExternalStorageProviderId) => void;
+  openLibraryDrive: (target?: 'drive-channels' | 'drive-all') => void;
+  clearLibraryLaunchTarget: () => void;
+  createPageAgentTopic: (docId: string) => string;
+  sendPageAgentMessage: (payload: { docId: string; topicId: string | null; prompt: string; locale: 'ar' | 'en' }) => void;
+  setLibrarySidebarWidth: (width: number) => void;
+  setLibrarySidebarCollapsed: (collapsed: boolean) => void;
+  setPageAgentDrawerWidth: (width: number) => void;
+  setPageAgentDrawerOpen: (open: boolean) => void;
+  setMyDocsPanelWidth: (width: number) => void;
+  setMainSidebarWidth: (width: number) => void;
+  setMainSidebarCollapsed: (collapsed: boolean) => void;
 
   updateSettings: (partial: Partial<AppSettings>) => void;
 
@@ -236,21 +320,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           updatedAt: '2026-12-29',
         },
       ],
-      generationJobs: [
-        {
-          id: 'gen-1',
-          prompt: 'وصف هيكل نظام تصميم نظيف بمساحات بيضاء واسعة ولمسة برتقالية هادئة',
-          modelId: 'GPT Image 2',
-          format: 'تصميم',
-          aspectRatio: '16:9',
-          status: 'مكتمل',
-          createdAt: '2026-12-29',
-        },
-      ],
       sidebarLayout: cloneDefaultSidebarLayout(),
       installedMarketIds: [],
       settings: DEFAULT_SETTINGS,
       ...createInitialTasksModuleState(),
+      ...createInitialLibraryModuleState(),
+      marketTab: 'agents',
+      highlightedIntegrationId: null,
+      libraryLaunchTarget: null,
 
       isAddAgentOpen: false,
       isSearchOpen: false,
@@ -661,25 +738,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           memories: state.memories.filter((m) => m.id !== id),
         })),
 
-      addGenerationJob: (item) =>
-        set((state) => ({
-          generationJobs: [
-            {
-              ...item,
-              id: createId('gen'),
-              status: 'مكتمل',
-              createdAt: new Date().toISOString().slice(0, 10),
-            },
-            ...state.generationJobs,
-          ],
-          toastMessage: 'تم تسجيل طلب التوليد بنجاح',
-        })),
-
-      deleteGenerationJob: (id) =>
-        set((state) => ({
-          generationJobs: state.generationJobs.filter((g) => g.id !== id),
-        })),
-
       setSidebarLayout: (layout) =>
         set({
           sidebarLayout: normalizeSidebarLayout(layout),
@@ -862,6 +920,435 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           };
         }),
 
+      createLibraryDoc: (params) => {
+        const kbId = params?.kbId ?? null;
+        const locale = params?.locale ?? 'ar';
+        const kb = kbId ? get().knowledgeBases.find((item) => item.id === kbId) : null;
+        const now = new Date().toISOString();
+        const title = params?.title ?? (locale === 'ar' ? 'بدون عنوان' : 'Untitled');
+        const newDoc: LibraryDoc = {
+          id: createId('ldoc'),
+          title,
+          content: '',
+          locationLabel: kb ? kb.name : 'My docs',
+          kbId,
+          folderId: null,
+          creator: 'Alaa',
+          createdByMe: true,
+          createdAt: now,
+          updatedAt: now,
+          favorite: false,
+          fullWidth: false,
+          visibility: 'private',
+          views: 0,
+          sizeBytes: 64,
+          orderIndex: get().libraryDocs.length,
+          versions: [
+            {
+              id: createId('ver'),
+              savedAt: now,
+              title,
+              content: '',
+              author: 'Alaa',
+            },
+          ],
+        };
+        set((state) => ({
+          libraryDocs: [newDoc, ...state.libraryDocs],
+        }));
+        return newDoc.id;
+      },
+
+      updateLibraryDoc: (docId, partial) =>
+        set((state) => ({
+          libraryDocs: state.libraryDocs.map((doc) => {
+            if (doc.id !== docId) return doc;
+            const now = new Date().toISOString();
+            const nextTitle = partial.title ?? doc.title;
+            const nextContent = partial.content ?? doc.content;
+            const contentChanged =
+              partial.content !== undefined && partial.content !== doc.content;
+            const nextSize = Math.max(64, new Blob([`${nextTitle}\n${nextContent}`]).size);
+            const nextVersions = contentChanged && Math.abs(nextContent.length - doc.content.length) >= 24
+              ? [
+                  {
+                    id: createId('ver'),
+                    savedAt: now,
+                    title: nextTitle,
+                    content: nextContent,
+                    author: doc.creator,
+                  },
+                  ...doc.versions.slice(0, 14),
+                ]
+              : doc.versions;
+            return {
+              ...doc,
+              ...partial,
+              updatedAt: now,
+              sizeBytes: nextSize,
+              versions: nextVersions,
+            };
+          }),
+        })),
+
+      renameLibraryDoc: (docId, title) => {
+        const clean = title.trim();
+        if (!clean) return;
+        set((state) => ({
+          libraryDocs: state.libraryDocs.map((doc) =>
+            doc.id === docId ? { ...doc, title: clean, updatedAt: new Date().toISOString() } : doc
+          ),
+        }));
+      },
+
+      duplicateLibraryDoc: (docId) => {
+        const orig = get().libraryDocs.find((d) => d.id === docId);
+        if (!orig) return null;
+        const now = new Date().toISOString();
+        const copy: LibraryDoc = {
+          ...orig,
+          id: createId('ldoc'),
+          title: `${orig.title} (Copy)`,
+          createdAt: now,
+          updatedAt: now,
+          favorite: false,
+          views: 0,
+          orderIndex: get().libraryDocs.length,
+          versions: [
+            {
+              id: createId('ver'),
+              savedAt: now,
+              title: `${orig.title} (Copy)`,
+              content: orig.content,
+              author: orig.creator,
+            },
+          ],
+        };
+        set((state) => ({
+          libraryDocs: [copy, ...state.libraryDocs],
+        }));
+        return copy.id;
+      },
+
+      toggleFavoriteLibraryDoc: (docId) =>
+        set((state) => ({
+          libraryDocs: state.libraryDocs.map((doc) =>
+            doc.id === docId ? { ...doc, favorite: !doc.favorite } : doc
+          ),
+        })),
+
+      deleteLibraryDoc: (docId) =>
+        set((state) => ({
+          libraryDocs: state.libraryDocs.filter((doc) => doc.id !== docId),
+          pageAgentTopics: state.pageAgentTopics.filter((topic) => topic.docId !== docId),
+        })),
+
+      restoreDocVersion: (docId, versionId) =>
+        set((state) => ({
+          libraryDocs: state.libraryDocs.map((doc) => {
+            if (doc.id !== docId) return doc;
+            const version = doc.versions.find((v) => v.id === versionId);
+            if (!version) return doc;
+            return {
+              ...doc,
+              title: version.title,
+              content: version.content,
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        })),
+
+      createKnowledgeBase: (payload) => {
+        const now = new Date().toISOString();
+        const kb: KnowledgeBaseItem = {
+          id: createId('kb'),
+          name: payload.name,
+          description: payload.description,
+          coverPresetId: payload.coverPresetId,
+          customCoverUrl: payload.customCoverUrl,
+          favorite: false,
+          isAgentKb: false,
+          createdAt: now,
+          updatedAt: now,
+          connectedSources: [],
+        };
+        set((state) => ({
+          knowledgeBases: [kb, ...state.knowledgeBases],
+        }));
+        return kb.id;
+      },
+
+      updateKnowledgeBase: (kbId, partial) =>
+        set((state) => ({
+          knowledgeBases: state.knowledgeBases.map((kb) =>
+            kb.id === kbId ? { ...kb, ...partial, updatedAt: new Date().toISOString() } : kb
+          ),
+        })),
+
+      toggleFavoriteKnowledgeBase: (kbId) =>
+        set((state) => ({
+          knowledgeBases: state.knowledgeBases.map((kb) =>
+            kb.id === kbId ? { ...kb, favorite: !kb.favorite } : kb
+          ),
+        })),
+
+      deleteKnowledgeBase: (kbId) =>
+        set((state) => ({
+          knowledgeBases: state.knowledgeBases.filter((kb) => kb.id !== kbId),
+          kbFolders: state.kbFolders.filter((f) => f.kbId !== kbId),
+          libraryDocs: state.libraryDocs.filter((d) => d.kbId !== kbId),
+          driveFiles: state.driveFiles.filter((f) => f.kbId !== kbId),
+        })),
+
+      connectKbNotion: (kbId) =>
+        set((state) => ({
+          knowledgeBases: state.knowledgeBases.map((kb) =>
+            kb.id === kbId && !kb.connectedSources.includes('notion')
+              ? { ...kb, connectedSources: [...kb.connectedSources, 'notion'], updatedAt: new Date().toISOString() }
+              : kb
+          ),
+        })),
+
+      createKbFolder: (kbId, name) => {
+        const clean = name.trim();
+        if (!clean) return;
+        const folder: KnowledgeBaseFolder = {
+          id: createId('kbf'),
+          kbId,
+          parentId: null,
+          name: clean,
+          createdAt: new Date().toISOString(),
+          orderIndex: get().kbFolders.length,
+        };
+        set((state) => ({
+          kbFolders: [...state.kbFolders, folder],
+        }));
+      },
+
+      addDriveFiles: (files, kbId, storageProvider = 'axoz') => {
+        const now = new Date().toISOString();
+        const existingLen = get().driveFiles.length;
+        const newItems: DriveFileItem[] = files.map((file, index) => ({
+          id: createId('dfile'),
+          name: file.name,
+          category: inferDriveCategoryFromFile(file.name, file.type),
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size || 0,
+          createdAt: now,
+          updatedAt: now,
+          kbId,
+          folderId: null,
+          source: 'uploaded',
+          storageProvider,
+          previewUrl: file.previewUrl,
+          orderIndex: existingLen + index,
+        }));
+        set((state) => ({
+          driveFiles: [...newItems, ...state.driveFiles],
+        }));
+      },
+
+      deleteDriveFiles: (ids) =>
+        set((state) => ({
+          driveFiles: state.driveFiles.filter((f) => !ids.includes(f.id)),
+        })),
+
+      deleteLibraryAttachment: (id) =>
+        set((state) => ({
+          libraryAttachments: state.libraryAttachments.filter((a) => a.id !== id),
+        })),
+
+      toggleInstallStorageIntegration: (providerId) =>
+        set((state) => {
+          const isInstalled = state.installedStorageIds.includes(providerId);
+          const meta = getProviderMeta(providerId);
+          if (isInstalled) {
+            return {
+              installedStorageIds: state.installedStorageIds.filter((id) => id !== providerId),
+              storageChannels: {
+                ...state.storageChannels,
+                [providerId]: {
+                  ...state.storageChannels[providerId],
+                  consentGranted: false,
+                  connectedAt: null,
+                  lastSyncedAt: null,
+                },
+              },
+              toastMessage: `تم إلغاء تثبيت تكامل ${meta.nameAr}`,
+            };
+          }
+          return {
+            installedStorageIds: [...state.installedStorageIds, providerId],
+            highlightedIntegrationId: providerId,
+            toastMessage: `تم تثبيت ${meta.nameAr} — ارجع إلى درايف للموافقة على إظهار ملفاتك`,
+          };
+        }),
+
+      approveStorageChannelConsent: (providerId) =>
+        set((state) => {
+          if (!state.installedStorageIds.includes(providerId)) return state;
+          const now = new Date().toISOString();
+          const hasSeeded = state.driveFiles.some((f) => f.storageProvider === providerId);
+          const addedFiles = hasSeeded
+            ? []
+            : buildSampleFilesForProvider(providerId, state.driveFiles.length);
+          const meta = getProviderMeta(providerId);
+          return {
+            storageChannels: {
+              ...state.storageChannels,
+              [providerId]: {
+                ...state.storageChannels[providerId],
+                consentGranted: true,
+                connectedAt: now,
+                lastSyncedAt: now,
+              },
+            },
+            driveFiles: addedFiles.length > 0 ? [...addedFiles, ...state.driveFiles] : state.driveFiles,
+            toastMessage: `تم تفعيل ${meta.nameAr} وإظهار ملفاتك في درايف`,
+          };
+        }),
+
+      revokeStorageChannelConsent: (providerId) =>
+        set((state) => {
+          const meta = getProviderMeta(providerId);
+          return {
+            storageChannels: {
+              ...state.storageChannels,
+              [providerId]: {
+                ...state.storageChannels[providerId],
+                consentGranted: false,
+                lastSyncedAt: null,
+              },
+            },
+            toastMessage: `تم إيقاف صلاحية مزامنة ${meta.nameAr}`,
+          };
+        }),
+
+      syncStorageChannel: (providerId) =>
+        set((state) => ({
+          storageChannels: {
+            ...state.storageChannels,
+            [providerId]: {
+              ...state.storageChannels[providerId],
+              lastSyncedAt: new Date().toISOString(),
+            },
+          },
+          toastMessage: `تمت مزامنة ${getProviderMeta(providerId).nameAr}`,
+        })),
+
+      transferDriveFileAction: ({ fileId, targetProvider, mode }) =>
+        set((state) => {
+          const nextFiles = transferDriveFile({
+            files: state.driveFiles,
+            fileId,
+            targetProvider,
+            mode,
+            newId: createId('dfile'),
+          });
+          const meta = getProviderMeta(targetProvider);
+          return {
+            driveFiles: nextFiles,
+            toastMessage:
+              mode === 'move'
+                ? `تم نقل الملف إلى ${meta.nameAr}`
+                : `تم نسخ الملف إلى ${meta.nameAr}`,
+          };
+        }),
+
+      setMarketTab: (tab) => set({ marketTab: tab }),
+
+      openMarketForStorageIntegration: (providerId) =>
+        set({
+          activeView: 'market',
+          marketTab: 'integrations',
+          highlightedIntegrationId: providerId ?? null,
+        }),
+
+      openLibraryDrive: (target = 'drive-channels') =>
+        set({
+          activeView: 'library',
+          libraryLaunchTarget: target,
+        }),
+
+      clearLibraryLaunchTarget: () => set({ libraryLaunchTarget: null }),
+
+      createPageAgentTopic: (docId) => {
+        const topic: PageAgentTopic = {
+          id: createId('ptopic'),
+          docId,
+          title: 'Topic',
+          messages: [],
+          updatedAt: new Date().toISOString(),
+        };
+        set((state) => ({
+          pageAgentTopics: [topic, ...state.pageAgentTopics],
+        }));
+        return topic.id;
+      },
+
+      sendPageAgentMessage: ({ docId, topicId, prompt, locale }) => {
+        const clean = prompt.trim();
+        if (!clean) return;
+        const state = get();
+        const doc = state.libraryDocs.find((d) => d.id === docId);
+        const now = new Date().toISOString();
+        const draft = generatePageAgentDraft({
+          prompt: clean,
+          docTitle: doc?.title ?? '',
+          docContent: doc?.content ?? '',
+          locale,
+        });
+
+        const userMsg = {
+          id: createId('pmsg'),
+          role: 'user' as const,
+          content: clean,
+          timestamp: now,
+        };
+        const assistantMsg = {
+          id: createId('pmsg'),
+          role: 'assistant' as const,
+          content: draft.reply,
+          timestamp: now,
+          suggestedContent: draft.suggestedContent,
+        };
+
+        if (topicId && state.pageAgentTopics.some((t) => t.id === topicId)) {
+          set({
+            pageAgentTopics: state.pageAgentTopics.map((topic) =>
+              topic.id === topicId
+                ? {
+                    ...topic,
+                    title: topic.messages.length === 0 ? buildConversationTitle(clean) : topic.title,
+                    messages: [...topic.messages, userMsg, assistantMsg],
+                    updatedAt: now,
+                  }
+                : topic
+            ),
+          });
+          return;
+        }
+
+        const newTopic: PageAgentTopic = {
+          id: createId('ptopic'),
+          docId,
+          title: buildConversationTitle(clean),
+          messages: [userMsg, assistantMsg],
+          updatedAt: now,
+        };
+        set({
+          pageAgentTopics: [newTopic, ...state.pageAgentTopics],
+        });
+      },
+
+      setLibrarySidebarWidth: (width) => set({ librarySidebarWidth: width }),
+      setLibrarySidebarCollapsed: (collapsed) => set({ librarySidebarCollapsed: collapsed }),
+      setPageAgentDrawerWidth: (width) => set({ pageAgentDrawerWidth: width }),
+      setPageAgentDrawerOpen: (open) => set({ pageAgentDrawerOpen: open }),
+      setMyDocsPanelWidth: (width) => set({ myDocsPanelWidth: width }),
+      setMainSidebarWidth: (width) => set({ mainSidebarWidth: width }),
+      setMainSidebarCollapsed: (collapsed) => set({ mainSidebarCollapsed: collapsed }),
+
       updateSettings: (partial) =>
         set((state) => ({
           settings: { ...state.settings, ...partial },
@@ -900,6 +1387,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           installedMarketIds: [],
           settings: DEFAULT_SETTINGS,
           ...createInitialTasksModuleState(),
+          ...createInitialLibraryModuleState(),
           toastMessage: 'تمت استعادة البيانات الافتراضية',
         }),
     }),
@@ -911,10 +1399,55 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           persisted,
           createInitialTasksModuleState()
         );
+        const libDefaults: LibraryModuleState = createInitialLibraryModuleState();
         return {
           ...currentState,
           ...persisted,
           ...tasksModule,
+          libraryDocs: Array.isArray(persisted.libraryDocs) ? persisted.libraryDocs : libDefaults.libraryDocs,
+          knowledgeBases: Array.isArray(persisted.knowledgeBases) ? persisted.knowledgeBases : libDefaults.knowledgeBases,
+          kbFolders: Array.isArray(persisted.kbFolders) ? persisted.kbFolders : libDefaults.kbFolders,
+          driveFiles: Array.isArray(persisted.driveFiles) ? persisted.driveFiles : libDefaults.driveFiles,
+          libraryAttachments: Array.isArray(persisted.libraryAttachments)
+            ? persisted.libraryAttachments
+            : libDefaults.libraryAttachments,
+          pageAgentTopics: Array.isArray(persisted.pageAgentTopics)
+            ? persisted.pageAgentTopics
+            : libDefaults.pageAgentTopics,
+          librarySidebarWidth:
+            typeof persisted.librarySidebarWidth === 'number'
+              ? persisted.librarySidebarWidth
+              : libDefaults.librarySidebarWidth,
+          librarySidebarCollapsed:
+            typeof persisted.librarySidebarCollapsed === 'boolean'
+              ? persisted.librarySidebarCollapsed
+              : libDefaults.librarySidebarCollapsed,
+          pageAgentDrawerWidth:
+            typeof persisted.pageAgentDrawerWidth === 'number'
+              ? persisted.pageAgentDrawerWidth
+              : libDefaults.pageAgentDrawerWidth,
+          pageAgentDrawerOpen:
+            typeof persisted.pageAgentDrawerOpen === 'boolean'
+              ? persisted.pageAgentDrawerOpen
+              : libDefaults.pageAgentDrawerOpen,
+          myDocsPanelWidth:
+            typeof persisted.myDocsPanelWidth === 'number'
+              ? persisted.myDocsPanelWidth
+              : libDefaults.myDocsPanelWidth,
+          mainSidebarWidth:
+            typeof persisted.mainSidebarWidth === 'number'
+              ? persisted.mainSidebarWidth
+              : libDefaults.mainSidebarWidth,
+          mainSidebarCollapsed:
+            typeof persisted.mainSidebarCollapsed === 'boolean'
+              ? persisted.mainSidebarCollapsed
+              : libDefaults.mainSidebarCollapsed,
+          installedStorageIds: Array.isArray(persisted.installedStorageIds)
+            ? persisted.installedStorageIds
+            : libDefaults.installedStorageIds,
+          storageChannels: persisted.storageChannels
+            ? { ...createInitialStorageChannels(), ...persisted.storageChannels }
+            : libDefaults.storageChannels,
           sidebarLayout: normalizeSidebarLayout(persisted.sidebarLayout),
         };
       },
@@ -931,7 +1464,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         library: state.library,
         skills: state.skills,
         memories: state.memories,
-        generationJobs: state.generationJobs,
         sidebarLayout: state.sidebarLayout,
         installedMarketIds: state.installedMarketIds,
         settings: state.settings,
@@ -943,6 +1475,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         taskAgentTopics: state.taskAgentTopics,
         activeTaskAgentTopicId: state.activeTaskAgentTopicId,
         taskDisplayOptions: state.taskDisplayOptions,
+        libraryDocs: state.libraryDocs,
+        knowledgeBases: state.knowledgeBases,
+        kbFolders: state.kbFolders,
+        driveFiles: state.driveFiles,
+        libraryAttachments: state.libraryAttachments,
+        pageAgentTopics: state.pageAgentTopics,
+        librarySidebarWidth: state.librarySidebarWidth,
+        librarySidebarCollapsed: state.librarySidebarCollapsed,
+        pageAgentDrawerWidth: state.pageAgentDrawerWidth,
+        pageAgentDrawerOpen: state.pageAgentDrawerOpen,
+        myDocsPanelWidth: state.myDocsPanelWidth,
+        mainSidebarWidth: state.mainSidebarWidth,
+        mainSidebarCollapsed: state.mainSidebarCollapsed,
+        installedStorageIds: state.installedStorageIds,
+        storageChannels: state.storageChannels,
       }),
     }
   )

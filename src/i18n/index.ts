@@ -109,7 +109,7 @@ const resources = {
         },
       },
       goals: {
-        emptyTitle: 'لاحِق أهدافك بلا حدود',
+        emptyTitle: 'حدد أهدافك، ودع وكيلك ينجزها',
         emptyDescription:
           'حدّد النتيجة المطلوبة ومعيار الإنجاز بوضوح، وسيتولى الوكيل التنفيذ جولة بعد أخرى مع التحقق من كل محاولة حتى تتحقق.',
         createFirst: 'أنشئ أول هدف',
@@ -368,7 +368,7 @@ const resources = {
         },
       },
       goals: {
-        emptyTitle: 'Chase goals without limits',
+        emptyTitle: 'Set your goals, let your agent accomplish them',
         emptyDescription:
           "Spell out the outcome you want and what counts as done. The agent takes it from there — working round after round, checking each attempt against your bar until it's actually met.",
         createFirst: 'Create your first goal',

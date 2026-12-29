@@ -10,13 +10,13 @@ import {
   toggleSectionVisibility,
 } from './sidebarConfig';
 
-test('default layout hides generation and memory inside More menu', () => {
+test('default layout hides memory inside More menu', () => {
   const layout = cloneDefaultSidebarLayout();
   const visibleIds = getVisibleNavItems(layout).map((i) => i.id);
   const hiddenIds = getHiddenNavItems(layout).map((i) => i.id);
 
-  assert.deepEqual(visibleIds, ['tasks', 'library', 'skills', 'market']);
-  assert.deepEqual(hiddenIds, ['generation', 'memory']);
+  assert.deepEqual(visibleIds, ['tasks', 'library', 'skills', 'inbox', 'market']);
+  assert.deepEqual(hiddenIds, ['memory']);
 });
 
 test('reorderByIndex moves items accurately without mutating source array', () => {
@@ -29,15 +29,15 @@ test('reorderByIndex moves items accurately without mutating source array', () =
   assert.deepEqual(reorderByIndex(source, 1, 1), source);
 });
 
-test('toggleNavItemVisibility moves generation between More and main sidebar', () => {
+test('toggleNavItemVisibility moves memory between More and main sidebar', () => {
   const layout = cloneDefaultSidebarLayout();
   const updated = {
     ...layout,
-    navItems: toggleNavItemVisibility(layout.navItems, 'generation'),
+    navItems: toggleNavItemVisibility(layout.navItems, 'memory'),
   };
 
-  assert.ok(getVisibleNavItems(updated).some((i) => i.id === 'generation'));
-  assert.ok(!getHiddenNavItems(updated).some((i) => i.id === 'generation'));
+  assert.ok(getVisibleNavItems(updated).some((i) => i.id === 'memory'));
+  assert.ok(!getHiddenNavItems(updated).some((i) => i.id === 'memory'));
 });
 
 test('toggleSectionVisibility never hides pinned agents section', () => {

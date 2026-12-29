@@ -12,7 +12,6 @@ import {
   CalendarClock,
   Check,
   HelpCircle,
-  Infinity as InfinityIcon,
   Layers,
   ListTodo,
   Paperclip,
@@ -30,6 +29,7 @@ import { GOAL_TEMPLATE_EXAMPLES } from '../seed';
 import { validateCriterionInput, validateGoalStepOne } from '../tasksLogic';
 import type { AcceptanceCriterion, GoalItem, GoalTemplateExample } from '../types';
 import { AgentPicker } from './TaskPickers';
+import { GoalTargetIcon } from './TaskIcons';
 
 interface GoalsTabProps {
   goals: GoalItem[];
@@ -237,10 +237,10 @@ export function GoalsTab({ goals, agents, isRtl, onCreateGoal, onDeleteGoal }: G
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col px-4 py-8 sm:px-6">
       {goals.length === 0 ? (
-        /* Exact empty onboarding screen matching image_3a04f4a2.png */
+        /* Empty onboarding screen for Goals */
         <div className="flex flex-1 flex-col items-center justify-center py-8">
           <div className="mb-3 flex h-12 w-12 items-center justify-center text-[var(--ink-muted)]">
-            <InfinityIcon className="h-11 w-11" strokeWidth={1.7} />
+            <GoalTargetIcon className="h-11 w-11" />
           </div>
 
           <h2 className="font-display text-center text-[22px] font-semibold tracking-tight text-[var(--ink-primary)]">

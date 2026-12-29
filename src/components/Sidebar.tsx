@@ -4,8 +4,8 @@ import {
   Home,
   ListChecks,
   Library,
-  Image as ImageIcon,
   Layers,
+  MessagesSquare,
   BrainCircuit,
   LayoutGrid,
   MoreHorizontal,
@@ -24,12 +24,17 @@ import type { SidebarNavId, SidebarSectionId } from '../types/workspace';
 import { getHiddenNavItems, getVisibleNavItems } from '../utils/sidebarConfig';
 import { AxozLogo, PixelMosaicLogo } from './BrandMarks';
 import { cn } from '../utils/cn';
+import { useResizablePane } from '../features/library/hooks/useResizablePane';
+import {
+  CollapsedPaneRailButton,
+  ResizablePaneHandle,
+} from '../features/library/components/ResizablePaneHandle';
 
 const NAV_META: Record<SidebarNavId, { label: string; icon: typeof ListChecks }> = {
   tasks: { label: 'المهام والأهداف', icon: ListChecks },
   library: { label: 'المكتبة', icon: Library },
-  generation: { label: 'التوليد', icon: ImageIcon },
   skills: { label: 'Skills', icon: Layers },
+  inbox: { label: 'خدمة العملاء', icon: MessagesSquare },
   memory: { label: 'الذاكرة', icon: BrainCircuit },
   market: { label: 'السوق', icon: LayoutGrid },
 };
@@ -49,6 +54,8 @@ export function Sidebar() {
     agentsCollapsed,
     sidebarLayout,
     isMobileSidebarOpen,
+    mainSidebarWidth,
+    mainSidebarCollapsed,
     setActiveView,
     selectAgent,
     startNewChat,
@@ -57,7 +64,26 @@ export function Sidebar() {
     deleteAgent,
     toggleAgentsCollapsed,
     setModal,
+    setMainSidebarWidth,
+    setMainSidebarCollapsed,
   } = useWorkspaceStore();
+
+  const {
+    isDragging: isMainSidebarDragging,
+    startResize: startMainSidebarResize,
+    resetWidth: resetMainSidebarWidth,
+  } = useResizablePane({
+    width: mainSidebarWidth,
+    collapsed: mainSidebarCollapsed,
+    onWidthChange: setMainSidebarWidth,
+    onCollapsedChange: setMainSidebarCollapsed,
+    side: 'inline-start',
+    isRtl: true,
+    minWidth: 196,
+    maxWidth: 400,
+    defaultWidth: 248,
+    collapseThreshold: 120,
+  });
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<{ top: number; left: number; isMobile: boolean } | null>(null);
@@ -512,10 +538,32 @@ export function Sidebar() {
 
   return (
     <>
-      {/* Desktop persistent RTL right sidebar */}
-      <aside className="hidden h-full w-[248px] shrink-0 border-l border-[var(--border-hairline)] lg:block">
-        {sidebarContent}
-      </aside>
+      {/* Desktop persistent RTL right sidebar with smooth drag resize & snap-collapse */}
+      {mainSidebarCollapsed ? (
+        <div className="fixed right-3 top-3 z-30 hidden lg:block">
+          <CollapsedPaneRailButton
+            side="start"
+            onClick={() => setMainSidebarCollapsed(false)}
+            ariaLabel="إظهار الشريط الجانبي"
+          />
+        </div>
+      ) : (
+        <>
+          <aside
+            style={{ width: mainSidebarWidth }}
+            className="hidden h-full shrink-0 border-l border-[var(--border-hairline)] lg:block"
+          >
+            {sidebarContent}
+          </aside>
+          <ResizablePaneHandle
+            position="start"
+            isDragging={isMainSidebarDragging}
+            onPointerDown={startMainSidebarResize}
+            onDoubleClick={resetMainSidebarWidth}
+            ariaLabel="اسحب لتغيير عرض الشريط الجانبي أو إخفائه"
+          />
+        </>
+      )}
 
       {/* Mobile slide-over RTL drawer */}
       <AnimatePresence>

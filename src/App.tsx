@@ -5,8 +5,8 @@ import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { TasksView } from './components/TasksView';
 import { LibraryView } from './components/LibraryView';
-import { GenerationView } from './components/GenerationView';
 import { SkillsView } from './components/SkillsView';
+import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { MarketView } from './components/MarketView';
 import { FloatingCornerControls } from './components/FloatingCornerControls';
@@ -51,8 +51,8 @@ export default function App() {
         dir="rtl"
         className="relative flex h-screen w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--ink-primary)]"
       >
-        {/* RTL Right Sidebar */}
-        <Sidebar />
+        {/* Main Workspace Sidebar (hidden inside dedicated full-screen Library & Inbox) */}
+        {activeView !== 'library' && activeView !== 'inbox' && <Sidebar />}
 
         {/* Main Workspace Viewport */}
         <main className="relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--surface-canvas)]">
@@ -68,8 +68,8 @@ export default function App() {
               {activeView === 'home' && <HomeView />}
               {activeView === 'tasks' && <TasksView />}
               {activeView === 'library' && <LibraryView />}
-              {activeView === 'generation' && <GenerationView />}
               {activeView === 'skills' && <SkillsView />}
+              {activeView === 'inbox' && <InboxView />}
               {activeView === 'memory' && <MemoryView />}
               {activeView === 'market' && <MarketView />}
             </motion.div>

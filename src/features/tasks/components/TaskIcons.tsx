@@ -105,3 +105,26 @@ export function TaskPriorityIcon({
     </span>
   );
 }
+
+/** Renders the minimalist bullseye target with an arrow icon for the Goals empty state. */
+export function GoalTargetIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('h-11 w-11 shrink-0', className)}
+      aria-hidden="true"
+    >
+      <path d="M13.6 4.9A8.5 8.5 0 1 0 19.1 10.4" />
+      <path d="M12.9 8.4A5 5 0 1 0 15.6 11.1" />
+      <circle cx="11" cy="13" r="1.15" fill="currentColor" stroke="none" />
+      <path d="M11 13L19.6 4.4" />
+      <path d="M17.2 3.6v3.2h3.2" />
+    </svg>
+  );
+}
+

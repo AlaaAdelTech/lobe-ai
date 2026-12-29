@@ -8,15 +8,15 @@ import type {
 
 /**
  * Default sidebar layout mirroring the reference Customize panel:
- * Generation and Memory live under the More flyout until enabled,
+ * Memory lives under the More flyout until enabled,
  * while Agents remains pinned so users never lose access to their assistant.
  */
 export const DEFAULT_SIDEBAR_LAYOUT: SidebarLayoutConfig = {
   navItems: [
     { id: 'tasks', visible: true },
     { id: 'library', visible: true },
-    { id: 'generation', visible: false },
     { id: 'skills', visible: true },
+    { id: 'inbox', visible: true },
     { id: 'memory', visible: false },
     { id: 'market', visible: true },
   ],
@@ -116,9 +116,16 @@ export function normalizeSidebarLayout(raw?: Partial<SidebarLayoutConfig> | null
       }
     }
   }
-  for (const fallback of defaults.navItems) {
+  for (let i = 0; i < defaults.navItems.length; i += 1) {
+    const fallback = defaults.navItems[i];
     if (!mergedNav.some((m) => m.id === fallback.id)) {
-      mergedNav.push(fallback);
+      const prevDefault = i > 0 ? defaults.navItems[i - 1].id : null;
+      const anchorIdx = prevDefault ? mergedNav.findIndex((m) => m.id === prevDefault) : -1;
+      if (anchorIdx >= 0) {
+        mergedNav.splice(anchorIdx + 1, 0, fallback);
+      } else {
+        mergedNav.push(fallback);
+      }
     }
   }
 

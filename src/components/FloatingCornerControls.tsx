@@ -16,6 +16,7 @@ export function FloatingCornerControls() {
   const {
     activeView,
     isTaskAgentDrawerOpen,
+    pageAgentDrawerOpen,
     settings,
     agents,
     tasks,
@@ -48,18 +49,20 @@ export function FloatingCornerControls() {
 
   return (
     <>
-      {/* Mobile Sidebar Toggle (top-right inside main area, hidden on desktop) */}
-      <button
-        type="button"
-        onClick={() => setModal('mobileSidebar', true)}
-        aria-label="فتح القائمة الجانبية"
-        className="fixed right-3 top-3 z-30 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)]/90 text-[var(--ink-secondary)] shadow-sm backdrop-blur-sm transition hover:text-[var(--ink-primary)] lg:hidden"
-      >
-        <Menu className="h-5 w-5" />
-      </button>
+      {/* Mobile Sidebar Toggle (top-right inside main area, hidden on desktop and inside full-screen Library/Inbox) */}
+      {activeView !== 'library' && activeView !== 'inbox' && (
+        <button
+          type="button"
+          onClick={() => setModal('mobileSidebar', true)}
+          aria-label="فتح القائمة الجانبية"
+          className="fixed right-3 top-3 z-30 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)]/90 text-[var(--ink-secondary)] shadow-sm backdrop-blur-sm transition hover:text-[var(--ink-primary)] lg:hidden"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+      )}
 
-      {/* Top-Left Display Sliders Button (hidden on Tasks view which provides its own toolbar) */}
-      {activeView !== 'tasks' && (
+      {/* Top-Left Display Sliders Button (hidden on Tasks, Library & Inbox views which provide their own toolbars) */}
+      {activeView !== 'tasks' && activeView !== 'library' && activeView !== 'inbox' && (
       <div className="fixed left-4 top-3.5 z-30 hidden lg:block" ref={displayRef}>
         <button
           type="button"
@@ -156,8 +159,10 @@ export function FloatingCornerControls() {
       </div>
       )}
 
-      {/* Bottom-Left Floating Account Circle Button (hidden when Tasks side drawer occupies corner) */}
-      {!(activeView === 'tasks' && isTaskAgentDrawerOpen) && (
+      {/* Bottom-Left Floating Account Circle Button (hidden when side drawer occupies corner or in full-screen Inbox) */}
+      {activeView !== 'inbox' &&
+        !(activeView === 'tasks' && isTaskAgentDrawerOpen) &&
+        !(activeView === 'library' && pageAgentDrawerOpen) && (
       <div className="fixed bottom-4 left-4 z-30 hidden lg:block" ref={accountRef}>
         <button
           type="button"

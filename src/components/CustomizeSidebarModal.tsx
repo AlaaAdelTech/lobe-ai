@@ -9,8 +9,8 @@ import {
   RotateCcw,
   ListChecks,
   Library,
-  Image as ImageIcon,
   Layers,
+  MessagesSquare,
   BrainCircuit,
   LayoutGrid,
   Star,
@@ -36,8 +36,8 @@ import { cn } from '../utils/cn';
 const NAV_META: Record<SidebarNavId, { label: string; icon: typeof ListChecks }> = {
   tasks: { label: 'المهام والأهداف', icon: ListChecks },
   library: { label: 'المكتبة', icon: Library },
-  generation: { label: 'التوليد', icon: ImageIcon },
   skills: { label: 'Skills', icon: Layers },
+  inbox: { label: 'خدمة العملاء', icon: MessagesSquare },
   memory: { label: 'الذاكرة', icon: BrainCircuit },
   market: { label: 'السوق', icon: LayoutGrid },
 };
