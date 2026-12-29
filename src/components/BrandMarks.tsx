@@ -196,5 +196,138 @@ export function ModelGlyph({
           />
         </svg>
       );
+    case 'grok':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <circle cx="10" cy="10" r="8.8" fill="#18181B" />
+          <path
+            d="M6.4 13.6L13.6 6.4M7.2 6.8a4.5 4.5 0 0 1 6 6.4M12.8 13.2a4.5 4.5 0 0 1-6-6.4"
+            stroke="#FFFFFF"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </svg>
+      );
+    case 'qwen':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <circle cx="10" cy="10" r="8.8" fill="#2563EB" />
+          <path
+            d="M10 5.4l4 2.3v4.6l-4 2.3-4-2.3V7.7l4-2.3z"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          <circle cx="10" cy="10" r="1.5" fill="#FFFFFF" />
+        </svg>
+      );
+    case 'mimo':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <circle cx="10" cy="10" r="8.8" fill="#18181B" />
+          <text
+            x="10"
+            y="12.6"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            fontSize="6.4"
+            fontWeight="700"
+            fontFamily="system-ui, sans-serif"
+            letterSpacing="-0.3"
+          >
+            Mi
+          </text>
+        </svg>
+      );
+    case 'banana':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <circle cx="10" cy="10" r="8.8" fill="#FEF3C7" />
+          <path
+            d="M6.4 13.2c3.5.7 6.8-1.4 7.8-5.4-.4-.7-1.1-.8-1.5-.3-1 3-3.1 4.4-5.7 4.4-.7 0-1 .8-.6 1.3z"
+            fill="#F59E0B"
+            stroke="#B45309"
+            strokeWidth="0.6"
+          />
+        </svg>
+      );
+  }
+}
+
+export type ProviderFilterId = 'all' | 'Anthropic' | 'Google' | 'OpenAI' | 'DeepSeek';
+
+/**
+ * Compact provider marks used in the narrow vertical rail of the model picker.
+ */
+export function ProviderRailGlyph({
+  provider,
+  className,
+}: {
+  provider: ProviderFilterId;
+  className?: string;
+}) {
+  const base = cn('h-[18px] w-[18px] shrink-0 inline-flex items-center justify-center', className);
+
+  switch (provider) {
+    case 'all':
+      return <PixelMosaicLogo className={cn('h-[20px] w-[20px] rounded-[5px]', className)} />;
+    case 'Anthropic':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <path
+            d="M11.6 4.2h2.2l3.4 11.6h-2.1l-.7-2.6h-3.6l-.7 2.6H8l3.6-11.6zm1 3.3l-1.2 4h2.4l-1.2-4zM3.2 4.2h2.1l3.1 11.6H6.2l-.7-2.6H2.8l2-2.1h.3l-.9-3.6L3.2 4.2z"
+            fill="#18181B"
+            className="dark:fill-zinc-100"
+          />
+        </svg>
+      );
+    case 'Google':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <path
+            d="M17.2 10.2c0-.6-.1-1.1-.2-1.6H10v3.1h4c-.2 1-.7 1.8-1.5 2.4v2h2.5c1.4-1.3 2.2-3.3 2.2-5.9z"
+            fill="#4285F4"
+          />
+          <path
+            d="M10 17.6c2 0 3.7-.7 5-1.8l-2.5-2c-.7.5-1.5.8-2.5.8-1.9 0-3.5-1.3-4.1-3.1H3.3v2c1.3 2.5 3.8 4.1 6.7 4.1z"
+            fill="#34A853"
+          />
+          <path
+            d="M5.9 11.5c-.1-.4-.2-.9-.2-1.5s.1-1.1.2-1.5v-2H3.3c-.6 1.1-.9 2.3-.9 3.5s.3 2.4.9 3.5l2.6-2z"
+            fill="#FBBC05"
+          />
+          <path
+            d="M10 5.4c1.1 0 2.1.4 2.9 1.1l2.1-2.1C13.7 3.2 12 2.4 10 2.4c-2.9 0-5.4 1.6-6.7 4.1l2.6 2c.6-1.8 2.2-3.1 4.1-3.1z"
+            fill="#EA4335"
+          />
+        </svg>
+      );
+    case 'OpenAI':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <rect x="2" y="2" width="16" height="16" rx="4.5" fill="#18181B" />
+          <path
+            d="M10 5.4l4 2.3v4.6l-4 2.3-4-2.3V7.7l4-2.3z"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="1.25"
+            strokeLinejoin="round"
+          />
+          <circle cx="10" cy="10" r="1.75" fill="none" stroke="#FFFFFF" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'DeepSeek':
+      return (
+        <svg viewBox="0 0 20 20" className={base} aria-hidden="true">
+          <rect x="2" y="2" width="16" height="16" rx="4.5" fill="#3B82F6" />
+          <path
+            d="M5.6 11.4c1.1-3.2 4.9-4.9 8.2-3.3-1.2 3.5-4.9 5.3-8.2 3.3z"
+            fill="#FFFFFF"
+          />
+          <circle cx="11.6" cy="9.4" r="1" fill="#3B82F6" />
+        </svg>
+      );
   }
 }

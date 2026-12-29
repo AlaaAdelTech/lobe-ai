@@ -10,6 +10,7 @@ import {
   ListChecks,
   Library,
   Layers,
+  Image as ImageIcon,
   MessagesSquare,
   BrainCircuit,
   LayoutGrid,
@@ -20,6 +21,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { resolveEffectiveLocale } from '../features/onboarding/onboardingLogic';
 import type {
   SidebarLayoutConfig,
   SidebarNavId,
@@ -33,21 +35,22 @@ import {
 } from '../utils/sidebarConfig';
 import { cn } from '../utils/cn';
 
-const NAV_META: Record<SidebarNavId, { label: string; icon: typeof ListChecks }> = {
-  tasks: { label: 'المهام والأهداف', icon: ListChecks },
-  library: { label: 'المكتبة', icon: Library },
-  skills: { label: 'Skills', icon: Layers },
-  inbox: { label: 'خدمة العملاء', icon: MessagesSquare },
-  memory: { label: 'الذاكرة', icon: BrainCircuit },
-  market: { label: 'السوق', icon: LayoutGrid },
+const NAV_META: Record<SidebarNavId, { ar: string; en: string; icon: typeof ListChecks }> = {
+  tasks: { ar: 'المهام والأهداف', en: 'Tasks and goals', icon: ListChecks },
+  library: { ar: 'المكتبة', en: 'Library', icon: Library },
+  generation: { ar: 'التوليد', en: 'Generation', icon: ImageIcon },
+  skills: { ar: 'المهارات', en: 'Skills', icon: Layers },
+  memory: { ar: 'الذاكرة', en: 'Memory', icon: BrainCircuit },
+  market: { ar: 'السوق', en: 'Marketplace', icon: LayoutGrid },
+  inbox: { ar: 'خدمة العملاء', en: 'Inbox', icon: MessagesSquare },
 };
 
-const SECTION_META: Record<SidebarSectionId, { label: string; icon: typeof Star }> = {
-  favorites: { label: 'المفضلة', icon: Star },
-  projects: { label: 'المشاريع', icon: Folder },
-  agents: { label: 'الوكيل', icon: Sparkles },
-  channels: { label: 'القنوات', icon: Hash },
-  recents: { label: 'الأخيرة', icon: Clock },
+const SECTION_META: Record<SidebarSectionId, { ar: string; en: string; icon: typeof Star }> = {
+  favorites: { ar: 'المفضلة', en: 'Favorites', icon: Star },
+  projects: { ar: 'المشاريع', en: 'Projects', icon: Folder },
+  agents: { ar: 'الوكلاء', en: 'Agents', icon: Sparkles },
+  recents: { ar: 'الأخيرة', en: 'Recents', icon: Clock },
+  channels: { ar: 'القنوات', en: 'Channels', icon: Hash },
 };
 
 type DragGroup = 'nav' | 'section';
@@ -58,14 +61,24 @@ type DragGroup = 'nav' | 'section';
  * Changes remain staged in local draft state until Confirm is pressed.
  */
 export function CustomizeSidebarModal() {
-  const { isCustomizeSidebarOpen, sidebarLayout, setModal, setSidebarLayout } =
-    useWorkspaceStore();
+  const {
+    isCustomizeSidebarOpen,
+    sidebarLayout,
+    preferredLanguage,
+    setModal,
+    setSidebarLayout,
+  } = useWorkspaceStore();
+
+  const locale = resolveEffectiveLocale(
+    preferredLanguage,
+    typeof navigator !== 'undefined' ? navigator.language : 'ar'
+  );
+  const isAr = locale === 'ar';
 
   const [draft, setDraft] = useState<SidebarLayoutConfig>(sidebarLayout);
   const [dragState, setDragState] = useState<{ group: DragGroup; index: number } | null>(null);
   const [dropIndex, setDropIndex] = useState<{ group: DragGroup; index: number } | null>(null);
 
-  // Sync draft with persisted layout whenever the dialog opens.
   useEffect(() => {
     if (isCustomizeSidebarOpen) {
       setDraft({
@@ -124,49 +137,55 @@ export function CustomizeSidebarModal() {
     <AnimatePresence>
       {isCustomizeSidebarOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:items-center lg:justify-start lg:pr-[272px]"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="تخصيص الشريط الجانبي"
+          aria-label={isAr ? 'تخصيص الشريط الجانبي' : 'Customize sidebar'}
         >
-          {/* Subtle backdrop; clicking outside discards unsaved draft changes. */}
+          {/* Soft backdrop; clicking outside discards unsaved draft changes. */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
             onClick={() => setModal('customizeSidebar', false)}
-            className="absolute inset-0 bg-black/15 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-black/20 backdrop-blur-[2px]"
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, x: 10 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.97, x: 10 }}
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="popover-surface relative z-10 w-full max-w-[360px] rounded-[20px] p-4"
+            className="popover-surface relative z-10 w-full max-w-[368px] rounded-[20px] p-4"
           >
             {/* Header */}
             <div className="mb-3 flex items-center justify-between px-1">
-              <h2 className="font-display text-[15px] font-semibold text-[var(--ink-primary)]">
-                تخصيص الشريط الجانبي
+              <h2 className="font-display text-[15.5px] font-semibold text-[var(--ink-primary)]">
+                {isAr ? 'تخصيص الشريط الجانبي' : 'Customize sidebar'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModal('customizeSidebar', false)}
-                aria-label="إغلاق نافذة تخصيص الشريط الجانبي"
+                aria-label={isAr ? 'إغلاق نافذة تخصيص الشريط الجانبي' : 'Close customize sidebar dialog'}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="max-h-[70vh] overflow-y-auto space-y-2.5">
+            <div className="max-h-[68vh] overflow-y-auto space-y-2.5">
               {/* Group 1: Primary Navigation Items */}
-              <div className="space-y-0.5" role="list" aria-label="عناصر القائمة الرئيسية">
+              <div
+                className="space-y-0.5"
+                role="list"
+                aria-label={isAr ? 'عناصر القائمة الرئيسية' : 'Primary navigation items'}
+              >
                 {draft.navItems.map((item, idx) => {
                   const meta = NAV_META[item.id];
                   const Icon = meta.icon;
+                  const label = isAr ? meta.ar : meta.en;
                   const isDropTarget =
                     dropIndex?.group === 'nav' && dropIndex.index === idx;
                   const isDragging =
@@ -218,7 +237,7 @@ export function CustomizeSidebarModal() {
                             item.visible ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-muted)]'
                           )}
                         >
-                          {meta.label}
+                          {label}
                         </span>
                       </div>
 
@@ -231,7 +250,13 @@ export function CustomizeSidebarModal() {
                           }))
                         }
                         aria-label={
-                          item.visible ? `إخفاء ${meta.label}` : `إظهار ${meta.label}`
+                          item.visible
+                            ? isAr
+                              ? `إخفاء ${label}`
+                              : `Hide ${label}`
+                            : isAr
+                              ? `إظهار ${label}`
+                              : `Show ${label}`
                         }
                         aria-pressed={item.visible}
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-active)] hover:text-[var(--ink-primary)]"
@@ -251,11 +276,12 @@ export function CustomizeSidebarModal() {
               <div
                 className="rounded-2xl border border-dashed border-[var(--border-hairline)] p-1.5 space-y-0.5"
                 role="list"
-                aria-label="أقسام الشريط الجانبي"
+                aria-label={isAr ? 'أقسام الشريط الجانبي' : 'Sidebar sections'}
               >
                 {draft.sections.map((section, idx) => {
                   const meta = SECTION_META[section.id];
                   const Icon = meta.icon;
+                  const label = isAr ? meta.ar : meta.en;
                   const isDropTarget =
                     dropIndex?.group === 'section' && dropIndex.index === idx;
                   const isDragging =
@@ -315,14 +341,14 @@ export function CustomizeSidebarModal() {
                               : 'text-[var(--ink-muted)]'
                           )}
                         >
-                          {meta.label}
+                          {label}
                         </span>
                       </div>
 
                       {section.pinned ? (
                         <span
-                          title="مثبّت دائماً"
-                          aria-label={`${meta.label} مثبّت دائماً`}
+                          title={isAr ? 'مثبّت دائماً' : 'Always pinned'}
+                          aria-label={isAr ? `${label} مثبّت دائماً` : `${label} always pinned`}
                           className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-[var(--ink-muted)]/70"
                         >
                           <Pin className="h-4 w-4 rotate-45" strokeWidth={1.75} />
@@ -337,7 +363,13 @@ export function CustomizeSidebarModal() {
                             }))
                           }
                           aria-label={
-                            section.visible ? `إخفاء ${meta.label}` : `إظهار ${meta.label}`
+                            section.visible
+                              ? isAr
+                                ? `إخفاء ${label}`
+                                : `Hide ${label}`
+                              : isAr
+                                ? `إظهار ${label}`
+                                : `Show ${label}`
                           }
                           aria-pressed={section.visible}
                           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-active)] hover:text-[var(--ink-primary)]"
@@ -355,7 +387,7 @@ export function CustomizeSidebarModal() {
               </div>
             </div>
 
-            {/* Footer actions matching reference: Reset to default + Orange Confirm */}
+            {/* Footer actions: Reset to default + Brand Confirm */}
             <div className="mt-4 flex items-center gap-2.5">
               <button
                 type="button"
@@ -363,14 +395,14 @@ export function CustomizeSidebarModal() {
                 className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-[13px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--surface-hover)] whitespace-nowrap"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>إعادة التعيين</span>
+                <span>{isAr ? 'إعادة التعيين' : 'Reset to default'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSidebarLayout(draft)}
                 className="inline-flex h-10 flex-1 items-center justify-center rounded-xl bg-[#FF6700] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#e85d00] whitespace-nowrap"
               >
-                تأكيد
+                {isAr ? 'تأكيد' : 'Confirm'}
               </button>
             </div>
           </motion.div>

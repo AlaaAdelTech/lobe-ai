@@ -16,10 +16,13 @@ import type {
   ChatAttachment,
   Conversation,
   ExecutionTarget,
+  HelpCenterTab,
   LibraryItem,
   MemoryItem,
   NavView,
+  ReasoningEffort,
   SidebarLayoutConfig,
+  SidebarSectionConfig,
   SkillItem,
   TaskItem,
   WorkspaceFolder,
@@ -34,6 +37,13 @@ import {
   cloneDefaultSidebarLayout,
   normalizeSidebarLayout,
 } from '../utils/sidebarConfig';
+import {
+  applyHomePreset as resolveHomePreset,
+  cloneDefaultHomeLayout,
+  normalizeHomeLayout,
+  type HomeLayoutConfig,
+  type HomePreset,
+} from '../utils/homeLayout';
 import { createInitialTasksModuleState } from '../features/tasks/seed';
 import {
   formatTaskKey,
@@ -70,12 +80,41 @@ import type {
   StorageChannelState,
   StorageProviderId,
 } from '../features/library/types';
+import { ONBOARDING_AGENT_TEMPLATES } from '../features/onboarding/data';
+import {
+  buildAgentsFromTemplates,
+  normalizeDisplayName,
+  resolveEffectiveLocale,
+  resolveEffectiveTheme,
+} from '../features/onboarding/onboardingLogic';
+import type {
+  InterestId,
+  LanguagePreference,
+  OnboardingCompletionPayload,
+  ThemeMode,
+} from '../features/onboarding/types';
+import {
+  deriveDisplayNameFromIdentifier,
+  findAccountByIdentifier,
+  generateSaltHex,
+  hashPassword,
+  normalizeIdentifier,
+  verifyPasswordHash,
+} from '../features/auth/authLogic';
+import type {
+  AuthAccount,
+  AuthErrorCode,
+  AuthSessionUser,
+} from '../features/auth/types';
+import { signOutFromFirebase, type GoogleUserProfile } from '../lib/firebase';
+import i18n from '../i18n';
 
 interface WorkspaceState {
   activeView: NavView;
   activeAgentId: string;
   activeConversationId: string | null;
   selectedModelId: string;
+  reasoningEffort: ReasoningEffort;
   selectedTargetId: ExecutionTarget['id'];
   selectedFolderId: string | null;
   composerDraft: string;
@@ -91,6 +130,7 @@ interface WorkspaceState {
   skills: SkillItem[];
   memories: MemoryItem[];
   sidebarLayout: SidebarLayoutConfig;
+  homeLayout: HomeLayoutConfig;
   installedMarketIds: string[];
   settings: AppSettings;
 
@@ -124,12 +164,26 @@ interface WorkspaceState {
   highlightedIntegrationId: ExternalStorageProviderId | null;
   libraryLaunchTarget: 'drive-channels' | 'drive-all' | null;
 
+  // Onboarding state (persisted)
+  onboardingCompleted: boolean;
+  preferredLanguage: LanguagePreference;
+  themeMode: ThemeMode;
+  telemetryOptIn: boolean;
+  userInterests: InterestId[];
+
+  // Local authentication state (salted password hashes only; never plaintext)
+  authUser: AuthSessionUser | null;
+  authAccounts: AuthAccount[];
+  isAuthOpen: boolean;
+
   // UI modal state (ephemeral, excluded from persist via partialize)
   isAddAgentOpen: boolean;
   isSearchOpen: boolean;
   isSettingsOpen: boolean;
   isHelpOpen: boolean;
+  helpCenterTab: HelpCenterTab;
   isCustomizeSidebarOpen: boolean;
+  isCustomizeHomeOpen: boolean;
   isMobileSidebarOpen: boolean;
   isTaskAgentDrawerOpen: boolean;
   toastMessage: string | null;
@@ -140,6 +194,7 @@ interface WorkspaceState {
   openConversation: (conversationId: string) => void;
   deleteConversation: (conversationId: string) => void;
   setSelectedModelId: (modelId: string) => void;
+  setReasoningEffort: (effort: ReasoningEffort) => void;
   setSelectedTargetId: (targetId: ExecutionTarget['id']) => void;
   setSelectedFolderId: (folderId: string | null) => void;
   addFolder: (name: string) => void;
@@ -171,6 +226,11 @@ interface WorkspaceState {
   deleteMemory: (id: string) => void;
 
   setSidebarLayout: (layout: SidebarLayoutConfig) => void;
+  updateSidebarSections: (sections: SidebarSectionConfig[]) => void;
+  updateHomeLayout: (partial: Partial<HomeLayoutConfig>) => void;
+  applyHomePreset: (preset: HomePreset) => void;
+  resetHomeLayout: () => void;
+  openHelpCenter: (tab?: HelpCenterTab) => void;
 
   // Extended Tasks, Goals & Scheduled feature actions
   addWorkTask: (payload: {
@@ -256,6 +316,32 @@ interface WorkspaceState {
   setMainSidebarCollapsed: (collapsed: boolean) => void;
 
   updateSettings: (partial: Partial<AppSettings>) => void;
+  setPreferredLanguage: (lang: LanguagePreference) => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  completeOnboarding: (payload: OnboardingCompletionPayload) => void;
+  reopenOnboarding: () => void;
+  openAuth: () => void;
+  closeAuth: () => void;
+  registerAccount: (
+    email: string,
+    password: string,
+    locale: 'ar' | 'en'
+  ) => Promise<AuthErrorCode | null>;
+  signInWithAccount: (
+    identifier: string,
+    password: string,
+    locale: 'ar' | 'en'
+  ) => Promise<AuthErrorCode | null>;
+  resetAccountPassword: (payload: {
+    email: string;
+    newPassword: string;
+  }) => Promise<AuthErrorCode | null>;
+  signInWithGoogle: (
+    user: GoogleUserProfile,
+    locale: 'ar' | 'en',
+    options?: { silent?: boolean }
+  ) => void;
+  signOut: (locale?: 'ar' | 'en') => void;
 
   setModal: (
     modal:
@@ -264,6 +350,7 @@ interface WorkspaceState {
       | 'settings'
       | 'help'
       | 'customizeSidebar'
+      | 'customizeHome'
       | 'mobileSidebar'
       | 'taskAgentDrawer',
     open: boolean
@@ -291,6 +378,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       activeAgentId: DEFAULT_AGENTS[0].id,
       activeConversationId: null,
       selectedModelId: DEFAULT_MODELS[0].id,
+      reasoningEffort: 'high',
       selectedTargetId: 'local',
       selectedFolderId: null,
       composerDraft: '',
@@ -321,6 +409,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         },
       ],
       sidebarLayout: cloneDefaultSidebarLayout(),
+      homeLayout: cloneDefaultHomeLayout(),
       installedMarketIds: [],
       settings: DEFAULT_SETTINGS,
       ...createInitialTasksModuleState(),
@@ -329,11 +418,23 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       highlightedIntegrationId: null,
       libraryLaunchTarget: null,
 
+      onboardingCompleted: false,
+      preferredLanguage: 'auto',
+      themeMode: 'light',
+      telemetryOptIn: false,
+      userInterests: [],
+
+      authUser: null,
+      authAccounts: [],
+      isAuthOpen: false,
+
       isAddAgentOpen: false,
       isSearchOpen: false,
       isSettingsOpen: false,
       isHelpOpen: false,
+      helpCenterTab: 'docs',
       isCustomizeSidebarOpen: false,
+      isCustomizeHomeOpen: false,
       isMobileSidebarOpen: false,
       isTaskAgentDrawerOpen: false,
       toastMessage: null,
@@ -389,6 +490,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         })),
 
       setSelectedModelId: (modelId) => set({ selectedModelId: modelId }),
+      setReasoningEffort: (effort) => set({ reasoningEffort: effort }),
       setSelectedTargetId: (targetId) => set({ selectedTargetId: targetId }),
       setSelectedFolderId: (folderId) => set({ selectedFolderId: folderId }),
 
@@ -743,6 +845,38 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           sidebarLayout: normalizeSidebarLayout(layout),
           isCustomizeSidebarOpen: false,
           toastMessage: 'تم تحديث تنظيم الشريط الجانبي',
+        }),
+
+      updateSidebarSections: (sections) =>
+        set((state) => ({
+          sidebarLayout: normalizeSidebarLayout({
+            navItems: state.sidebarLayout.navItems,
+            sections,
+          }),
+        })),
+
+      updateHomeLayout: (partial) =>
+        set((state) => ({
+          homeLayout: normalizeHomeLayout({
+            ...state.homeLayout,
+            ...partial,
+          }),
+        })),
+
+      applyHomePreset: (preset) =>
+        set({
+          homeLayout: resolveHomePreset(preset),
+        }),
+
+      resetHomeLayout: () =>
+        set({
+          homeLayout: cloneDefaultHomeLayout(),
+        }),
+
+      openHelpCenter: (tab = 'docs') =>
+        set({
+          helpCenterTab: tab,
+          isHelpOpen: true,
         }),
 
       addWorkTask: (payload) =>
@@ -1352,7 +1486,249 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       updateSettings: (partial) =>
         set((state) => ({
           settings: { ...state.settings, ...partial },
+          ...(partial.theme ? { themeMode: partial.theme } : {}),
         })),
+
+      setPreferredLanguage: (lang) => {
+        const browserLang =
+          typeof navigator !== 'undefined' ? navigator.language : 'ar';
+        const effective = resolveEffectiveLocale(lang, browserLang);
+        i18n.changeLanguage(effective).catch(() => {});
+        set({ preferredLanguage: lang });
+      },
+
+      setThemeMode: (mode) => {
+        const prefersDark =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+        const resolved = resolveEffectiveTheme(mode, Boolean(prefersDark));
+        set((state) => ({
+          themeMode: mode,
+          settings: { ...state.settings, theme: resolved },
+        }));
+      },
+
+      completeOnboarding: (payload) => {
+        const browserLang =
+          typeof navigator !== 'undefined' ? navigator.language : 'ar';
+        const effectiveLocale = resolveEffectiveLocale(
+          payload.preferredLanguage,
+          browserLang
+        );
+        const prefersDark =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+        const resolvedTheme = resolveEffectiveTheme(
+          payload.themeMode,
+          Boolean(prefersDark)
+        );
+        i18n.changeLanguage(effectiveLocale).catch(() => {});
+
+        set((state) => {
+          const addedAgents = buildAgentsFromTemplates(
+            ONBOARDING_AGENT_TEMPLATES,
+            payload.selectedTemplateIds,
+            state.agents,
+            effectiveLocale
+          );
+          const cleanName = normalizeDisplayName(payload.displayName);
+          const nextName = cleanName || state.settings.displayName;
+          const toastMessage =
+            addedAgents.length > 0
+              ? effectiveLocale === 'ar'
+                ? `مرحباً بك في Axoz! تمت إضافة ${addedAgents.length} وكيل إلى قائمتك.`
+                : `Welcome to Axoz! Added ${addedAgents.length} agent${addedAgents.length > 1 ? 's' : ''} to your list.`
+              : effectiveLocale === 'ar'
+                ? 'مرحباً بك في مساحة عمل Axoz!'
+                : 'Welcome to your Axoz workspace!';
+
+          return {
+            onboardingCompleted: true,
+            preferredLanguage: payload.preferredLanguage,
+            themeMode: payload.themeMode,
+            telemetryOptIn: payload.telemetryOptIn,
+            userInterests: payload.interests,
+            activeView: 'home',
+            activeConversationId: null,
+            agents: addedAgents.length > 0 ? [...state.agents, ...addedAgents] : state.agents,
+            installedMarketIds: [
+              ...new Set([
+                ...state.installedMarketIds,
+                ...addedAgents
+                  .map((a) => a.fromMarketId)
+                  .filter((id): id is string => Boolean(id)),
+              ]),
+            ],
+            settings: {
+              ...state.settings,
+              displayName: nextName,
+              theme: resolvedTheme,
+            },
+            toastMessage,
+          };
+        });
+      },
+
+      reopenOnboarding: () =>
+        set({
+          onboardingCompleted: false,
+          isSettingsOpen: false,
+          isMobileSidebarOpen: false,
+        }),
+
+      openAuth: () =>
+        set({
+          isAuthOpen: true,
+          isSettingsOpen: false,
+          isMobileSidebarOpen: false,
+        }),
+
+      closeAuth: () => set({ isAuthOpen: false }),
+
+      registerAccount: async (email, password, locale) => {
+        const normalizedEmail = normalizeIdentifier(email);
+        const existing = findAccountByIdentifier(get().authAccounts, normalizedEmail);
+        if (existing) return 'account_exists';
+
+        const salt = generateSaltHex(16);
+        const passwordHash = await hashPassword(password, salt);
+        const now = new Date().toISOString();
+        const derivedName = deriveDisplayNameFromIdentifier(normalizedEmail);
+        const currentName = get().settings.displayName;
+        const resolvedDisplayName =
+          currentName && currentName !== 'مستخدم مساحة العمل'
+            ? currentName
+            : derivedName || normalizedEmail;
+
+        const account: AuthAccount = {
+          id: createId('acct'),
+          email: normalizedEmail,
+          displayName: resolvedDisplayName,
+          passwordSalt: salt,
+          passwordHash,
+          createdAt: now,
+        };
+        const sessionUser: AuthSessionUser = {
+          id: account.id,
+          email: account.email,
+          displayName: account.displayName,
+          signedInAt: now,
+          provider: 'local',
+        };
+
+        set((state) => ({
+          authAccounts: [...state.authAccounts, account],
+          authUser: sessionUser,
+          isAuthOpen: false,
+          onboardingCompleted: true,
+          activeView: 'home',
+          settings: {
+            ...state.settings,
+            displayName: account.displayName,
+          },
+          toastMessage:
+            locale === 'ar'
+              ? `تم إنشاء الحساب وتسجيل الدخول باسم ${account.displayName}`
+              : `Account created. Welcome, ${account.displayName}!`,
+        }));
+        return null;
+      },
+
+      signInWithAccount: async (identifier, password, locale) => {
+        const account = findAccountByIdentifier(get().authAccounts, identifier);
+        if (!account) return 'account_not_found';
+
+        const valid = await verifyPasswordHash(
+          password,
+          account.passwordSalt,
+          account.passwordHash
+        );
+        if (!valid) return 'wrong_credentials';
+
+        const sessionUser: AuthSessionUser = {
+          id: account.id,
+          email: account.email,
+          displayName: account.displayName,
+          signedInAt: new Date().toISOString(),
+          provider: 'local',
+        };
+
+        set((state) => ({
+          authUser: sessionUser,
+          isAuthOpen: false,
+          onboardingCompleted: true,
+          activeView: 'home',
+          settings: {
+            ...state.settings,
+            displayName: account.displayName,
+          },
+          toastMessage:
+            locale === 'ar'
+              ? `أهلاً بعودتك، ${account.displayName}!`
+              : `Welcome back, ${account.displayName}!`,
+        }));
+        return null;
+      },
+
+      resetAccountPassword: async ({ email, newPassword }) => {
+        const normalizedEmail = normalizeIdentifier(email);
+        const account = findAccountByIdentifier(get().authAccounts, normalizedEmail);
+        if (!account) return 'account_not_found';
+
+        const salt = generateSaltHex(16);
+        const passwordHash = await hashPassword(newPassword, salt);
+        set((state) => ({
+          authAccounts: state.authAccounts.map((entry) =>
+            entry.id === account.id
+              ? { ...entry, passwordSalt: salt, passwordHash }
+              : entry
+          ),
+        }));
+        return null;
+      },
+
+      signInWithGoogle: (user, locale, options) => {
+        const displayName = user.displayName.trim() || user.email.split('@')[0] || user.email;
+        const sessionUser: AuthSessionUser = {
+          id: user.uid,
+          email: user.email,
+          displayName,
+          signedInAt: new Date().toISOString(),
+          provider: 'google',
+          photoURL: user.photoURL,
+        };
+
+        set((state) => ({
+          authUser: sessionUser,
+          ...(options?.silent
+            ? {}
+            : {
+                isAuthOpen: false,
+                onboardingCompleted: true,
+                activeView: 'home' as const,
+                toastMessage:
+                  locale === 'ar'
+                    ? `أهلاً بك، ${displayName}! تم تسجيل الدخول بحساب Google.`
+                    : `Welcome, ${displayName}! Signed in with Google.`,
+              }),
+          settings: {
+            ...state.settings,
+            displayName,
+          },
+        }));
+      },
+
+      signOut: (locale = 'ar') => {
+        void signOutFromFirebase().catch(() => {});
+        set({
+          authUser: null,
+          isSettingsOpen: false,
+          isMobileSidebarOpen: false,
+          isAuthOpen: true,
+          toastMessage:
+            locale === 'ar' ? 'تم تسجيل الخروج بنجاح' : 'Signed out successfully',
+        });
+      },
 
       setModal: (modal, open) => {
         if (modal === 'addAgent') set({ isAddAgentOpen: open });
@@ -1360,6 +1736,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (modal === 'settings') set({ isSettingsOpen: open });
         if (modal === 'help') set({ isHelpOpen: open });
         if (modal === 'customizeSidebar') set({ isCustomizeSidebarOpen: open });
+        if (modal === 'customizeHome') set({ isCustomizeHomeOpen: open });
         if (modal === 'mobileSidebar') set({ isMobileSidebarOpen: open });
         if (modal === 'taskAgentDrawer') set({ isTaskAgentDrawerOpen: open });
       },
@@ -1367,8 +1744,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       showToast: (message) => set({ toastMessage: message }),
       clearToast: () => set({ toastMessage: null }),
 
-      resetAllData: () =>
-        set({
+      resetAllData: () => {
+        void signOutFromFirebase().catch(() => {});
+        return set({
           activeView: 'home',
           activeAgentId: DEFAULT_AGENTS[0].id,
           activeConversationId: null,
@@ -1384,12 +1762,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           library: DEFAULT_LIBRARY,
           skills: DEFAULT_SKILLS,
           sidebarLayout: cloneDefaultSidebarLayout(),
+          homeLayout: cloneDefaultHomeLayout(),
           installedMarketIds: [],
           settings: DEFAULT_SETTINGS,
+          onboardingCompleted: false,
+          preferredLanguage: 'auto',
+          themeMode: 'light',
+          telemetryOptIn: false,
+          userInterests: [],
+          authUser: null,
+          authAccounts: [],
+          isAuthOpen: false,
           ...createInitialTasksModuleState(),
           ...createInitialLibraryModuleState(),
           toastMessage: 'تمت استعادة البيانات الافتراضية',
-        }),
+        });
+      },
     }),
     {
       name: 'axoz-workspace-v1',
@@ -1449,11 +1837,40 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ? { ...createInitialStorageChannels(), ...persisted.storageChannels }
             : libDefaults.storageChannels,
           sidebarLayout: normalizeSidebarLayout(persisted.sidebarLayout),
+          homeLayout: normalizeHomeLayout(persisted.homeLayout),
+          onboardingCompleted:
+            typeof persisted.onboardingCompleted === 'boolean'
+              ? persisted.onboardingCompleted
+              : false,
+          preferredLanguage:
+            persisted.preferredLanguage === 'ar' ||
+            persisted.preferredLanguage === 'en' ||
+            persisted.preferredLanguage === 'auto'
+              ? persisted.preferredLanguage
+              : 'auto',
+          themeMode:
+            persisted.themeMode === 'system' ||
+            persisted.themeMode === 'light' ||
+            persisted.themeMode === 'dark'
+              ? persisted.themeMode
+              : 'light',
+          telemetryOptIn:
+            typeof persisted.telemetryOptIn === 'boolean'
+              ? persisted.telemetryOptIn
+              : false,
+          userInterests: Array.isArray(persisted.userInterests)
+            ? persisted.userInterests
+            : [],
+          authUser: persisted.authUser ?? null,
+          authAccounts: Array.isArray(persisted.authAccounts)
+            ? persisted.authAccounts
+            : [],
         };
       },
       partialize: (state) => ({
         activeAgentId: state.activeAgentId,
         selectedModelId: state.selectedModelId,
+        reasoningEffort: state.reasoningEffort,
         selectedTargetId: state.selectedTargetId,
         selectedFolderId: state.selectedFolderId,
         agentsCollapsed: state.agentsCollapsed,
@@ -1465,6 +1882,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         skills: state.skills,
         memories: state.memories,
         sidebarLayout: state.sidebarLayout,
+        homeLayout: state.homeLayout,
         installedMarketIds: state.installedMarketIds,
         settings: state.settings,
         workTasks: state.workTasks,
@@ -1490,6 +1908,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         mainSidebarCollapsed: state.mainSidebarCollapsed,
         installedStorageIds: state.installedStorageIds,
         storageChannels: state.storageChannels,
+        onboardingCompleted: state.onboardingCompleted,
+        preferredLanguage: state.preferredLanguage,
+        themeMode: state.themeMode,
+        telemetryOptIn: state.telemetryOptIn,
+        userInterests: state.userInterests,
+        authUser: state.authUser,
+        authAccounts: state.authAccounts,
       }),
     }
   )

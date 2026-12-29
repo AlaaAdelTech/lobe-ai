@@ -3,6 +3,7 @@ export type NavView =
   | 'tasks'
   | 'library'
   | 'skills'
+  | 'generation'
   | 'inbox'
   | 'memory'
   | 'market';
@@ -25,12 +26,15 @@ export interface SidebarSectionConfig {
   id: SidebarSectionId;
   visible: boolean;
   pinned?: boolean;
+  limit?: number;
 }
 
 export interface SidebarLayoutConfig {
   navItems: SidebarNavItemConfig[];
   sections: SidebarSectionConfig[];
 }
+
+export type HelpCenterTab = 'docs' | 'contact' | 'changelog' | 'download' | 'community';
 
 export interface MemoryItem {
   id: string;
@@ -50,7 +54,20 @@ export interface ModelOption {
   category: ModelCategory;
   contextWindow: string;
   featuredInNewStrip?: boolean;
-  glyph: 'deepseek' | 'glm' | 'kimi' | 'gpt-image' | 'seedance' | 'gemini' | 'claude';
+  effortTag?: string;
+  isNew?: boolean;
+  glyph:
+    | 'deepseek'
+    | 'glm'
+    | 'kimi'
+    | 'gpt-image'
+    | 'seedance'
+    | 'gemini'
+    | 'claude'
+    | 'grok'
+    | 'qwen'
+    | 'mimo'
+    | 'banana';
   suggestedPrompt?: string;
 }
 
@@ -71,6 +88,8 @@ export interface ExecutionTarget {
   label: string;
   description: string;
 }
+
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
 
 export interface WorkspaceFolder {
   id: string;

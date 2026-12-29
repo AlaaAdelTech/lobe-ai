@@ -1,18 +1,23 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
-  Search,
-  MessageSquare,
-  ListChecks,
-  Library,
   Sun,
   Moon,
   RotateCcw,
+  LogIn,
+  LogOut,
+  BookOpen,
+  Feather,
+  History,
+  Download,
+  MessageCircle,
+  Check,
 } from 'lucide-react';
 import { AGENT_COLORS, DEFAULT_MODELS } from '../data/seedData';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import { searchWorkspace } from '../utils/workspaceLogic';
+import { resolveEffectiveLocale } from '../features/onboarding/onboardingLogic';
+import type { HelpCenterTab } from '../types/workspace';
 import { AxozLogo } from './BrandMarks';
 import { cn } from '../utils/cn';
 
@@ -89,23 +94,28 @@ function ModalShell({
 export function WorkspaceModals() {
   const {
     isAddAgentOpen,
-    isSearchOpen,
     isSettingsOpen,
     isHelpOpen,
+    helpCenterTab,
+    preferredLanguage,
     setModal,
+    openHelpCenter,
     createAgent,
-    agents,
-    conversations,
-    tasks,
-    library,
     settings,
-    selectAgent,
-    openConversation,
-    setActiveView,
-    useLibraryPrompt,
+    authUser,
     updateSettings,
+    reopenOnboarding,
+    openAuth,
+    signOut,
     resetAllData,
+    showToast,
   } = useWorkspaceStore();
+
+  const locale = resolveEffectiveLocale(
+    preferredLanguage,
+    typeof navigator !== 'undefined' ? navigator.language : 'ar'
+  );
+  const isAr = locale === 'ar';
 
   // Add Agent form state
   const [name, setName] = useState('');
@@ -115,18 +125,7 @@ export function WorkspaceModals() {
   const [color, setColor] = useState(AGENT_COLORS[2].value);
   const [defaultModelId, setDefaultModelId] = useState(DEFAULT_MODELS[0].id);
   const [agentError, setAgentError] = useState('');
-
-  // Search modal state
-  const [searchQuery, setSearchQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (isSearchOpen) {
-      setTimeout(() => searchInputRef.current?.focus(), 60);
-    } else {
-      setSearchQuery('');
-    }
-  }, [isSearchOpen]);
+  const [feedbackNote, setFeedbackNote] = useState('');
 
   const handleCreateAgent = (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,12 +147,13 @@ export function WorkspaceModals() {
     setAgentError('');
   };
 
-  const results = searchWorkspace(searchQuery, {
-    conversations,
-    tasks,
-    library,
-    agents,
-  });
+  const helpTabs: Array<{ id: HelpCenterTab; ar: string; en: string; icon: typeof BookOpen }> = [
+    { id: 'docs', ar: 'التوثيق', en: 'Documentation', icon: BookOpen },
+    { id: 'contact', ar: 'تواصل معنا', en: 'Contact us', icon: Feather },
+    { id: 'changelog', ar: 'سجل التغييرات', en: 'Changelog', icon: History },
+    { id: 'download', ar: 'احصل على التطبيق', en: 'Get app', icon: Download },
+    { id: 'community', ar: 'المجتمع', en: 'Community', icon: MessageCircle },
+  ];
 
   return (
     <>
@@ -276,132 +276,7 @@ export function WorkspaceModals() {
         </form>
       </ModalShell>
 
-      {/* 2. Search / Command Palette Modal */}
-      <ModalShell
-        open={isSearchOpen}
-        onClose={() => setModal('search', false)}
-        title="البحث السريع"
-        maxWidth="max-w-xl"
-      >
-        <div className="space-y-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث عن محادثة، وكيل، مهمة، أو قالب..."
-              className="h-11 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] pr-10 pl-4 text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[#FF6700] focus:outline-none"
-            />
-          </div>
-
-          <div className="space-y-4">
-            {results.agents.length > 0 && (
-              <div>
-                <div className="mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  الوكلاء
-                </div>
-                <div className="space-y-0.5">
-                  {results.agents.map((agent) => (
-                    <button
-                      key={agent.id}
-                      type="button"
-                      onClick={() => {
-                        selectAgent(agent.id);
-                        setModal('search', false);
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-right text-[13.5px] hover:bg-[var(--surface-hover)]"
-                    >
-                      <AxozLogo color={agent.color} size="xs" />
-                      <span className="font-medium text-[var(--ink-primary)]">{agent.name}</span>
-                      <span className="text-[12px] text-[var(--ink-muted)]">{agent.role}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {results.conversations.length > 0 && (
-              <div>
-                <div className="mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  المحادثات
-                </div>
-                <div className="space-y-0.5">
-                  {results.conversations.map((conv) => (
-                    <button
-                      key={conv.id}
-                      type="button"
-                      onClick={() => openConversation(conv.id)}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-right text-[13.5px] hover:bg-[var(--surface-hover)]"
-                    >
-                      <MessageSquare className="h-4 w-4 text-[var(--ink-muted)]" />
-                      <span className="truncate text-[var(--ink-primary)]">{conv.title}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {results.tasks.length > 0 && (
-              <div>
-                <div className="mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  المهام والأهداف
-                </div>
-                <div className="space-y-0.5">
-                  {results.tasks.map((task) => (
-                    <button
-                      key={task.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveView('tasks');
-                        setModal('search', false);
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-right text-[13.5px] hover:bg-[var(--surface-hover)]"
-                    >
-                      <ListChecks className="h-4 w-4 text-[var(--ink-muted)]" />
-                      <span className="truncate text-[var(--ink-primary)]">{task.title}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {results.library.length > 0 && (
-              <div>
-                <div className="mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
-                  المكتبة
-                </div>
-                <div className="space-y-0.5">
-                  {results.library.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        useLibraryPrompt(item.content);
-                        setModal('search', false);
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-right text-[13.5px] hover:bg-[var(--surface-hover)]"
-                    >
-                      <Library className="h-4 w-4 text-[var(--ink-muted)]" />
-                      <span className="truncate text-[var(--ink-primary)]">{item.title}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {results.agents.length === 0 &&
-              results.conversations.length === 0 &&
-              results.tasks.length === 0 &&
-              results.library.length === 0 && (
-                <p className="py-6 text-center text-[13px] text-[var(--ink-muted)]">
-                  لا توجد نتائج مطابقة لعبارة «{searchQuery}»
-                </p>
-              )}
-          </div>
-        </div>
-      </ModalShell>
+      {/* Search modal is mounted separately in CommandPaletteModal */}
 
       {/* 3. Settings Modal */}
       <ModalShell
@@ -410,6 +285,54 @@ export function WorkspaceModals() {
         title="إعدادات مساحة العمل"
       >
         <div className="space-y-5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              {authUser?.photoURL && (
+                <img
+                  src={authUser.photoURL}
+                  alt={authUser.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 shrink-0 rounded-full object-cover border border-[var(--border-hairline)]"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+                    {authUser ? authUser.displayName : 'حساب Axoz'}
+                  </span>
+                  {authUser?.provider === 'google' && (
+                    <span className="shrink-0 text-[11px] font-medium text-[var(--ink-muted)]">
+                      Google
+                    </span>
+                  )}
+                </div>
+                <div className="truncate text-[12px] text-[var(--ink-muted)]" dir={authUser ? 'ltr' : 'rtl'}>
+                  {authUser ? authUser.email : 'غير مسجّل الدخول حالياً'}
+                </div>
+              </div>
+            </div>
+
+            {authUser ? (
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 text-[12px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--surface-hover)]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>تسجيل الخروج</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuth()}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3 text-[12px] font-medium text-[var(--surface-canvas)] transition hover:opacity-90"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>تسجيل الدخول</span>
+              </button>
+            )}
+          </div>
+
           <div>
             <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
               الاسم المعروض
@@ -491,18 +414,28 @@ export function WorkspaceModals() {
             </label>
           </div>
 
-          <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-4">
-            <button
-              type="button"
-              onClick={() => {
-                resetAllData();
-                setModal('settings', false);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-red-600 hover:bg-red-500/10"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>إعادة ضبط البيانات المحلية</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => reopenOnboarding()}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>إعادة تشغيل جولة الإعداد</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetAllData();
+                  setModal('settings', false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-red-600 hover:bg-red-500/10"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>إعادة ضبط البيانات المحلية</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -515,52 +448,204 @@ export function WorkspaceModals() {
         </div>
       </ModalShell>
 
-      {/* 4. Help & Shortcuts Modal */}
+      {/* 4. Help Center Dialog */}
       <ModalShell
         open={isHelpOpen}
         onClose={() => setModal('help', false)}
-        title="المساعدة واختصارات لوحة المفاتيح"
+        title={isAr ? 'مركز مساعدة Axoz' : 'Axoz Help Center'}
+        maxWidth="max-w-xl"
       >
-        <div className="space-y-3 text-[13.5px]">
-          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
-            <span className="text-[var(--ink-secondary)]">البحث السريع في المساحة</span>
-            <kbd
-              dir="ltr"
-              className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
-            >
-              ⌘ / Ctrl + K
-            </kbd>
+        <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-4">
+          <div className="flex flex-wrap gap-1 border-b border-[var(--border-hairline)] pb-3">
+            {helpTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = helpCenterTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => openHelpCenter(tab.id)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium transition-colors',
+                    active
+                      ? 'bg-[var(--surface-active)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]'
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{isAr ? tab.ar : tab.en}</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
-            <span className="text-[var(--ink-secondary)]">إرسال الرسالة</span>
-            <kbd
-              dir="ltr"
-              className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+
+          {helpCenterTab === 'docs' && (
+            <div className="space-y-3 text-[13.5px]">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+                <span className="text-[var(--ink-secondary)]">
+                  {isAr ? 'البحث السريع ولوحة الأوامر' : 'Search & command palette'}
+                </span>
+                <kbd
+                  dir="ltr"
+                  className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+                >
+                  ⌘ / Ctrl + K
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+                <span className="text-[var(--ink-secondary)]">
+                  {isAr ? 'إرسال الرسالة' : 'Send message'}
+                </span>
+                <kbd
+                  dir="ltr"
+                  className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+                >
+                  Enter
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+                <span className="text-[var(--ink-secondary)]">
+                  {isAr ? 'سطر جديد داخل المحادثة' : 'New line in composer'}
+                </span>
+                <kbd
+                  dir="ltr"
+                  className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+                >
+                  Shift + Enter
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--ink-secondary)]">
+                  {isAr ? 'إغلاق النوافذ المنبثقة' : 'Close overlays'}
+                </span>
+                <kbd
+                  dir="ltr"
+                  className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
+                >
+                  Esc
+                </kbd>
+              </div>
+              <p className="pt-2 text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
+                {isAr
+                  ? 'تُحفظ محادثاتك ووكلاؤك ومهامك ومستنداتك محلياً في المتصفح مع إمكانية المزامنة عبر تسجيل الدخول بحساب Google.'
+                  : 'Conversations, agents, tasks, and documents are saved locally in your browser, with optional Google sign-in.'}
+              </p>
+            </div>
+          )}
+
+          {helpCenterTab === 'contact' && (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!feedbackNote.trim()) return;
+                setFeedbackNote('');
+                showToast(
+                  isAr
+                    ? 'تم حفظ ملاحظتك محلياً بنجاح'
+                    : 'Your feedback note has been saved'
+                );
+                setModal('help', false);
+              }}
             >
-              Enter
-            </kbd>
-          </div>
-          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
-            <span className="text-[var(--ink-secondary)]">سطر جديد داخل المحادثة</span>
-            <kbd
-              dir="ltr"
-              className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
-            >
-              Shift + Enter
-            </kbd>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[var(--ink-secondary)]">إغلاق النوافذ المنبثقة</span>
-            <kbd
-              dir="ltr"
-              className="rounded-md bg-[var(--surface-active)] px-2 py-0.5 font-mono text-[12px] text-[var(--ink-primary)]"
-            >
-              Esc
-            </kbd>
-          </div>
-          <p className="pt-3 text-[12.5px] leading-relaxed text-[var(--ink-muted)]">
-            تُحفظ جميع المحادثات والوكلاء والمهام والقوالب تلقائياً على جهازك داخل المتصفح لتتمكن من المتابعة في أي وقت.
-          </p>
+              <p className="text-[13px] text-[var(--ink-secondary)]">
+                {isAr
+                  ? 'أرسل اقتراحك أو ملاحظتك لتحسين تجربة العمل في Axoz.'
+                  : 'Share feedback or feature requests to help improve Axoz.'}
+              </p>
+              <textarea
+                rows={4}
+                value={feedbackNote}
+                onChange={(e) => setFeedbackNote(e.target.value)}
+                placeholder={isAr ? 'اكتب رسالتك هنا...' : 'Write your message here...'}
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3 text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[#FF6700] focus:outline-none"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#FF6700] px-4 text-[13px] font-medium text-white hover:bg-[#e85d00]"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إرسال' : 'Send'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {helpCenterTab === 'changelog' && (
+            <div className="space-y-3 text-[13px]">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
+                <div className="flex items-center justify-between font-medium text-[var(--ink-primary)]">
+                  <span>{isAr ? 'تحديث الشريط الجانبي ولوحة الأوامر' : 'Sidebar & Command Palette'}</span>
+                  <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">2026-12</span>
+                </div>
+                <p className="mt-1.5 text-[var(--ink-secondary)]">
+                  {isAr
+                    ? 'إضافة لوحة البحث الشاملة (⌘K)، قائمة المزيد، تخصيص الشريط الجانبي، مركز المساعدة، بطاقة الحساب، وخيارات كل قسم.'
+                    : 'Added global Command Palette (⌘K), More menu, Customize Sidebar dialog, Help Center menu, User card, and per-section menus.'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
+                <div className="flex items-center justify-between font-medium text-[var(--ink-primary)]">
+                  <span>{isAr ? 'تسجيل الدخول وحساب Google' : 'Authentication & Google Sign-In'}</span>
+                  <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">2026-12</span>
+                </div>
+                <p className="mt-1.5 text-[var(--ink-secondary)]">
+                  {isAr
+                    ? 'إضافة تدفق إنشاء الحساب وتسجيل الدخول عبر البريد أو Google مع مزامنة الصورة والملف الشخصي.'
+                    : 'Added email and Google sign-in flows with profile and avatar sync.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {helpCenterTab === 'download' && (
+            <div className="space-y-3 text-[13.5px]">
+              <p className="text-[var(--ink-secondary)]">
+                {isAr
+                  ? 'يمكنك تثبيت Axoz كتطبيق سريع من قائمة المتصفح (Add to Dock / Install app) للوصول المباشر من سطح المكتب أو الجوال.'
+                  : 'You can install Axoz directly from your browser menu (Install app / Add to Dock) for instant desktop or mobile access.'}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3">
+                  <div className="font-medium text-[var(--ink-primary)]">macOS / Windows</div>
+                  <div className="mt-0.5 text-[12px] text-[var(--ink-muted)]">
+                    {isAr ? 'تثبيت من شريط العنوان في Chrome أو Edge' : 'Install from address bar in Chrome or Edge'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3">
+                  <div className="font-medium text-[var(--ink-primary)]">iOS / Android</div>
+                  <div className="mt-0.5 text-[12px] text-[var(--ink-muted)]">
+                    {isAr ? 'إضافة إلى الشاشة الرئيسية' : 'Add to Home Screen'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {helpCenterTab === 'community' && (
+            <div className="space-y-3 text-[13.5px]">
+              <p className="text-[var(--ink-secondary)]">
+                {isAr
+                  ? 'انضم إلى مجتمع مطوري ومستخدمي Axoz لمشاركة القوالب والمهارات وطرح الأسئلة.'
+                  : 'Connect with the Axoz community to share templates, skills, and workflows.'}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
+                  <div className="font-semibold text-[var(--ink-primary)]">Discord</div>
+                  <div className="mt-1 text-[12px] text-[var(--ink-muted)]">
+                    {isAr ? 'نقاشات يومية ودعم المجتمع' : 'Daily discussions & peer support'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
+                  <div className="font-semibold text-[var(--ink-primary)]">GitHub</div>
+                  <div className="mt-1 text-[12px] text-[var(--ink-muted)]">
+                    {isAr ? 'المستودع والمقترحات المفتوحة' : 'Repository, issues & roadmap'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </ModalShell>
     </>
