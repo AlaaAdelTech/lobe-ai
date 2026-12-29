@@ -1,0 +1,531 @@
+/**
+ * @file src/features/tasks/tasksLogic.ts
+ * @description Pure domain logic for filtering, grouping, scheduling, timezone formatting,
+ * calendar grid calculation, validation, and safe persistence normalization.
+ */
+
+import {
+  addDays,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+  startOfWeek,
+} from 'date-fns';
+import { tzOffset } from '@date-fns/tz';
+import type {
+  AcceptanceCriterion,
+  CalendarDayCell,
+  ScheduleConfig,
+  ScheduleFrequency,
+  TaskDisplayOptions,
+  TaskFilterState,
+  TasksModuleState,
+  WebSearchMode,
+  WorkTaskItem,
+  WorkTaskPriority,
+  WorkTaskStatus,
+} from './types';
+
+/** Ordered lifecycle statuses for grouped task rendering. */
+export const WORK_TASK_STATUS_ORDER: readonly WorkTaskStatus[] = [
+  'pending_review',
+  'in_progress',
+  'backlog',
+  'scheduled',
+  'completed',
+  'failed',
+  'canceled',
+] as const;
+
+/** Default statuses visible as collapsible groups on initial render. */
+export const DEFAULT_COLLAPSIBLE_STATUSES: readonly WorkTaskStatus[] = [
+  'pending_review',
+  'in_progress',
+  'backlog',
+  'scheduled',
+  'completed',
+  'failed',
+  'canceled',
+] as const;
+
+/** Ordered priorities with keyboard shortcut digits matching the reference menu. */
+export const PRIORITY_OPTIONS: ReadonlyArray<{
+  id: WorkTaskPriority;
+  shortcut: string;
+  weight: number;
+}> = [
+  { id: 'none', shortcut: '1', weight: 0 },
+  { id: 'urgent', shortcut: '2', weight: 4 },
+  { id: 'high', shortcut: '3', weight: 3 },
+  { id: 'normal', shortcut: '4', weight: 2 },
+  { id: 'low', shortcut: '5', weight: 1 },
+] as const;
+
+/** Curated IANA timezone list for the Scheduler Advanced Settings selector. */
+export const COMMON_TIMEZONES: readonly string[] = [
+  'Africa/Cairo',
+  'Asia/Riyadh',
+  'Asia/Dubai',
+  'Asia/Amman',
+  'Asia/Kuwait',
+  'Africa/Casablanca',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Asia/Tokyo',
+  'UTC',
+] as const;
+
+export const DEFAULT_TASK_FILTERS: TaskFilterState = {
+  searchQuery: '',
+  statuses: [],
+  priorities: [],
+  agentIds: [],
+  assigneeIds: [],
+  creatorIds: [],
+  projectIds: [],
+  labels: [],
+  datePreset: 'all',
+};
+
+export const DEFAULT_TASK_DISPLAY_OPTIONS: TaskDisplayOptions = {
+  groupBy: 'status',
+  sortBy: 'newest',
+  showEmptyGroups: false,
+  showCompleted: true,
+  compactRows: false,
+};
+
+/**
+ * Formats a sequential workspace key such as "T-1".
+ */
+export function formatTaskKey(sequence: number, prefix = 'T'): string {
+  const safe = Number.isFinite(sequence) && sequence > 0 ? Math.floor(sequence) : 1;
+  return `${prefix}-${safe}`;
+}
+
+/**
+ * Resolves the browser IANA timezone with a safe UTC fallback.
+ */
+export function getDefaultTimezone(): string {
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return resolved && resolved.trim().length > 0 ? resolved : 'Africa/Cairo';
+  } catch {
+    return 'Africa/Cairo';
+  }
+}
+
+/**
+ * Formats an IANA timezone offset label such as "UTC+02:00".
+ */
+export function formatTimezoneOffsetLabel(timezone: string, referenceDate: Date = new Date()): string {
+  try {
+    const minutes = tzOffset(timezone, referenceDate);
+    const sign = minutes >= 0 ? '+' : '-';
+    const abs = Math.abs(minutes);
+    const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+    const mm = String(abs % 60).padStart(2, '0');
+    return `UTC${sign}${hh}:${mm}`;
+  } catch {
+    return 'UTC+00:00';
+  }
+}
+
+/**
+ * Returns the full human-readable timezone name (e.g., "Eastern European Standard Time").
+ */
+export function getTimezoneLongName(timezone: string, locale = 'en-US', date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, {
+      timeZone: timezone,
+      timeZoneName: 'long',
+    }).formatToParts(date);
+    return parts.find((p) => p.type === 'timeZoneName')?.value ?? timezone;
+  } catch {
+    return timezone;
+  }
+}
+
+/**
+ * Pads a clock unit to two digits ("09", "00").
+ */
+export function padClock(value: number): string {
+  return String(Math.max(0, Math.floor(value))).padStart(2, '0');
+}
+
+/**
+ * Builds a concise schedule summary label for the Scheduler button.
+ */
+export function formatScheduleTime(schedule: Pick<ScheduleConfig, 'hour' | 'minute'>): string {
+  return `${padClock(schedule.hour)}:${padClock(schedule.minute)}`;
+}
+
+/**
+ * Generates a localized summary phrase key and interpolation params for a schedule.
+ */
+export function getScheduleSummaryDescriptor(schedule: ScheduleConfig): {
+  frequency: ScheduleFrequency;
+  time: string;
+} {
+  return {
+    frequency: schedule.frequency,
+    time: formatScheduleTime(schedule),
+  };
+}
+
+/**
+ * Builds a default schedule configuration anchored at 09:00 in the specified timezone.
+ */
+export function createDefaultSchedule(timezone: string = getDefaultTimezone()): ScheduleConfig {
+  return {
+    frequency: 'daily',
+    hour: 9,
+    minute: 0,
+    timezone,
+    continuous: true,
+    maxRuns: null,
+    weekday: 1,
+    monthDay: 1,
+  };
+}
+
+/**
+ * Counts how many active filter facets are currently applied.
+ */
+export function countActiveTaskFilters(filters: TaskFilterState): number {
+  let count = 0;
+  if (filters.statuses.length > 0) count += filters.statuses.length;
+  if (filters.priorities.length > 0) count += filters.priorities.length;
+  if (filters.agentIds.length > 0) count += filters.agentIds.length;
+  if (filters.assigneeIds.length > 0) count += filters.assigneeIds.length;
+  if (filters.creatorIds.length > 0) count += filters.creatorIds.length;
+  if (filters.projectIds.length > 0) count += filters.projectIds.length;
+  if (filters.labels.length > 0) count += filters.labels.length;
+  if (filters.datePreset !== 'all') count += 1;
+  return count;
+}
+
+/**
+ * Toggles a string value inside a filter array immutably.
+ */
+export function toggleFilterValue<T extends string>(list: T[], value: T): T[] {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+}
+
+/**
+ * Filters a task array across search query and all structured facets.
+ */
+export function filterWorkTasks(
+  tasks: WorkTaskItem[],
+  filters: TaskFilterState,
+  options: Pick<TaskDisplayOptions, 'showCompleted'> = { showCompleted: true },
+  now: Date = new Date()
+): WorkTaskItem[] {
+  const query = filters.searchQuery.trim().toLowerCase();
+  const todayStart = startOfDay(now);
+
+  return tasks.filter((task) => {
+    if (!options.showCompleted && task.status === 'completed' && !filters.statuses.includes('completed')) {
+      return false;
+    }
+
+    if (filters.statuses.length > 0 && !filters.statuses.includes(task.status)) {
+      return false;
+    }
+
+    if (filters.priorities.length > 0 && !filters.priorities.includes(task.priority)) {
+      return false;
+    }
+
+    if (filters.agentIds.length > 0) {
+      const targetId = task.agentId ?? '__unassigned__';
+      if (!filters.agentIds.includes(targetId)) return false;
+    }
+
+    if (filters.assigneeIds.length > 0) {
+      const targetId = task.assigneeId ?? '__unassigned__';
+      if (!filters.assigneeIds.includes(targetId)) return false;
+    }
+
+    if (filters.creatorIds.length > 0 && !filters.creatorIds.includes(task.creatorId)) {
+      return false;
+    }
+
+    if (filters.projectIds.length > 0) {
+      const targetId = task.projectId ?? '__none__';
+      if (!filters.projectIds.includes(targetId)) return false;
+    }
+
+    if (filters.labels.length > 0 && !filters.labels.some((lbl) => task.labels.includes(lbl))) {
+      return false;
+    }
+
+    if (filters.datePreset !== 'all') {
+      const parsed = safeParseDate(task.createdAt);
+      if (!parsed) return false;
+      const diffMs = todayStart.getTime() - startOfDay(parsed).getTime();
+      const diffDays = diffMs / (1000 * 60 * 60 * 24);
+      if (filters.datePreset === 'today' && diffDays !== 0) return false;
+      if (filters.datePreset === 'week' && (diffDays < 0 || diffDays > 7)) return false;
+      if (filters.datePreset === 'month' && (diffDays < 0 || diffDays > 30)) return false;
+    }
+
+    if (!query) return true;
+
+    return (
+      task.key.toLowerCase().includes(query) ||
+      task.title.toLowerCase().includes(query) ||
+      task.instruction.toLowerCase().includes(query) ||
+      task.labels.some((lbl) => lbl.toLowerCase().includes(query))
+    );
+  });
+}
+
+function getPriorityWeight(priority: WorkTaskPriority): number {
+  return PRIORITY_OPTIONS.find((p) => p.id === priority)?.weight ?? 0;
+}
+
+/**
+ * Sorts tasks according to the active display option.
+ */
+export function sortWorkTasks(tasks: WorkTaskItem[], sortBy: TaskDisplayOptions['sortBy']): WorkTaskItem[] {
+  const copy = [...tasks];
+  copy.sort((a, b) => {
+    if (sortBy === 'priority') {
+      const diff = getPriorityWeight(b.priority) - getPriorityWeight(a.priority);
+      if (diff !== 0) return diff;
+      return b.createdAt.localeCompare(a.createdAt);
+    }
+    if (sortBy === 'oldest') {
+      return a.createdAt.localeCompare(b.createdAt);
+    }
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+  return copy;
+}
+
+/**
+ * Groups tasks by status or priority for collapsible section rendering.
+ */
+export function groupWorkTasks(
+  tasks: WorkTaskItem[],
+  groupBy: TaskDisplayOptions['groupBy'],
+  sortBy: TaskDisplayOptions['sortBy'],
+  showEmptyGroups: boolean
+): Array<{ groupKey: string; items: WorkTaskItem[] }> {
+  const sorted = sortWorkTasks(tasks, sortBy);
+
+  if (groupBy === 'none') {
+    return sorted.length > 0 ? [{ groupKey: 'all', items: sorted }] : [];
+  }
+
+  if (groupBy === 'priority') {
+    const order: WorkTaskPriority[] = ['urgent', 'high', 'normal', 'low', 'none'];
+    return order
+      .map((priority) => ({
+        groupKey: priority,
+        items: sorted.filter((task) => task.priority === priority),
+      }))
+      .filter((group) => showEmptyGroups || group.items.length > 0);
+  }
+
+  return WORK_TASK_STATUS_ORDER.map((status) => ({
+    groupKey: status,
+    items: sorted.filter((task) => task.status === status),
+  })).filter((group) => showEmptyGroups || group.items.length > 0);
+}
+
+/**
+ * Safely parses an ISO date string into a valid Date instance.
+ */
+export function safeParseDate(value: string): Date | null {
+  try {
+    const d = parseISO(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates a real calendar grid covering full weeks around the given month.
+ */
+export function getMonthCalendarGrid(
+  monthDate: Date,
+  today: Date = new Date(),
+  weekStartsOn: 0 | 1 | 6 = 0
+): CalendarDayCell[] {
+  const monthStart = startOfMonth(monthDate);
+  const monthEnd = endOfMonth(monthDate);
+  const gridStart = startOfWeek(monthStart, { weekStartsOn });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn });
+
+  const cells: CalendarDayCell[] = [];
+  let cursor = gridStart;
+
+  while (cursor <= gridEnd) {
+    cells.push({
+      date: cursor,
+      isoDate: format(cursor, 'yyyy-MM-dd'),
+      dayNumber: cursor.getDate(),
+      isCurrentMonth: isSameMonth(cursor, monthStart),
+      isToday: isSameDay(cursor, today),
+    });
+    cursor = addDays(cursor, 1);
+  }
+
+  return cells;
+}
+
+/**
+ * Determines whether a scheduled task recurs on a given calendar day.
+ */
+export function doesScheduleOccurOnDate(schedule: ScheduleConfig, date: Date): boolean {
+  const dayOfWeek = date.getDay();
+  const dayOfMonth = date.getDate();
+
+  switch (schedule.frequency) {
+    case 'hourly':
+    case 'daily':
+      return true;
+    case 'weekdays':
+      return dayOfWeek >= 1 && dayOfWeek <= 5;
+    case 'weekly':
+      return dayOfWeek === schedule.weekday;
+    case 'monthly':
+      return dayOfMonth === schedule.monthDay;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Formats a short task display date (e.g., "Dec 29").
+ */
+export function formatShortTaskDate(isoDate: string, locale: string): string {
+  const parsed = safeParseDate(isoDate);
+  if (!parsed) return isoDate;
+  try {
+    return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+    }).format(parsed);
+  } catch {
+    return format(parsed, 'MMM d');
+  }
+}
+
+/**
+ * Validates the first step of the Goal Creation Wizard.
+ */
+export function validateGoalStepOne(goalText: string): { valid: boolean; errorKey?: string } {
+  if (!goalText.trim()) {
+    return { valid: false, errorKey: 'goals.validation.goalRequired' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Validates a criterion entered in the nested Add Acceptance Criterion dialog.
+ */
+export function validateCriterionInput(
+  input: Pick<AcceptanceCriterion, 'title'>
+): { valid: boolean; errorKey?: string } {
+  if (!input.title.trim()) {
+    return { valid: false, errorKey: 'goals.validation.criterionTitleRequired' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Validates a scheduled task form before creation.
+ */
+export function validateScheduledTaskInput(input: {
+  title: string;
+  instruction: string;
+  continuous: boolean;
+  maxRuns: number | null;
+}): { valid: boolean; errorKey?: string } {
+  if (!input.title.trim() && !input.instruction.trim()) {
+    return { valid: false, errorKey: 'scheduled.validation.titleOrInstructionRequired' };
+  }
+  if (!input.continuous && (input.maxRuns === null || input.maxRuns < 1)) {
+    return { valid: false, errorKey: 'scheduled.validation.maxRunsPositive' };
+  }
+  return { valid: true };
+}
+
+/**
+ * Creates a clean normalized TasksModuleState safe for Zustand persist hydration.
+ */
+export function normalizeTasksModuleState(
+  raw: Partial<TasksModuleState> | undefined,
+  fallback: TasksModuleState
+): TasksModuleState {
+  if (!raw || typeof raw !== 'object') {
+    return fallback;
+  }
+
+  return {
+    workTasks: Array.isArray(raw.workTasks) ? raw.workTasks : fallback.workTasks,
+    taskLabels: Array.isArray(raw.taskLabels)
+      ? Array.from(new Set(raw.taskLabels.filter((l): l is string => typeof l === 'string' && l.trim().length > 0)))
+      : fallback.taskLabels,
+    goals: Array.isArray(raw.goals) ? raw.goals : fallback.goals,
+    scheduledTasks: Array.isArray(raw.scheduledTasks) ? raw.scheduledTasks : fallback.scheduledTasks,
+    nextTaskNumber:
+      typeof raw.nextTaskNumber === 'number' && Number.isFinite(raw.nextTaskNumber) && raw.nextTaskNumber >= 1
+        ? Math.floor(raw.nextTaskNumber)
+        : fallback.nextTaskNumber,
+    taskAgentTopics: Array.isArray(raw.taskAgentTopics) ? raw.taskAgentTopics : fallback.taskAgentTopics,
+    activeTaskAgentTopicId:
+      typeof raw.activeTaskAgentTopicId === 'string' || raw.activeTaskAgentTopicId === null
+        ? raw.activeTaskAgentTopicId
+        : fallback.activeTaskAgentTopicId,
+    taskDisplayOptions: {
+      ...DEFAULT_TASK_DISPLAY_OPTIONS,
+      ...(raw.taskDisplayOptions && typeof raw.taskDisplayOptions === 'object' ? raw.taskDisplayOptions : {}),
+    },
+  };
+}
+
+/**
+ * Generates a concise local response inside the Task Agent side drawer.
+ */
+export function generateTaskAgentReply(params: {
+  prompt: string;
+  agentName: string;
+  modelLabel: string;
+  webSearchMode: WebSearchMode;
+  locale: 'ar' | 'en';
+  taskCount: number;
+  goalCount: number;
+  scheduledCount: number;
+}): string {
+  const { prompt, agentName, modelLabel, webSearchMode, locale, taskCount, goalCount, scheduledCount } = params;
+  const searchStatus = webSearchMode === 'auto' ? (locale === 'ar' ? 'تلقائي' : 'Auto') : locale === 'ar' ? 'معطّل' : 'Off';
+
+  if (locale === 'ar') {
+    return [
+      `تمت قراءة طلبك بواسطة **${agentName}** (${modelLabel} · بحث الويب: ${searchStatus}).`,
+      `لديك حالياً **${taskCount}** مهمة، **${goalCount}** هدف، و**${scheduledCount}** مهمة مجدولة.`,
+      `> ${prompt.trim()}`,
+      `يمكنك أيضاً استخدام شريط إنشاء المهمة أو زر **إنشاء مهمة مجدولة** لتحويل هذه الخطوة مباشرة إلى سجل قابل للتتبع.`,
+    ].join('\n\n');
+  }
+
+  return [
+    `Processed by **${agentName}** (${modelLabel} · Web search: ${searchStatus}).`,
+    `Current workspace summary: **${taskCount}** tasks, **${goalCount}** goals, and **${scheduledCount}** scheduled automations.`,
+    `> ${prompt.trim()}`,
+    `Use the inline composer or **Create scheduled task** to turn this directly into a tracked item.`,
+  ].join('\n\n');
+}

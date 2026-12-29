@@ -1,0 +1,179 @@
+export type NavView =
+  | 'home'
+  | 'tasks'
+  | 'library'
+  | 'generation'
+  | 'skills'
+  | 'memory'
+  | 'market';
+
+export type SidebarNavId = Exclude<NavView, 'home'>;
+
+export type SidebarSectionId =
+  | 'favorites'
+  | 'projects'
+  | 'agents'
+  | 'channels'
+  | 'recents';
+
+export interface SidebarNavItemConfig {
+  id: SidebarNavId;
+  visible: boolean;
+}
+
+export interface SidebarSectionConfig {
+  id: SidebarSectionId;
+  visible: boolean;
+  pinned?: boolean;
+}
+
+export interface SidebarLayoutConfig {
+  navItems: SidebarNavItemConfig[];
+  sections: SidebarSectionConfig[];
+}
+
+export interface MemoryItem {
+  id: string;
+  title: string;
+  content: string;
+  category: 'تفضيل' | 'مشروع' | 'سياق' | 'ملاحظة';
+  updatedAt: string;
+}
+
+export interface GenerationJobItem {
+  id: string;
+  prompt: string;
+  modelId: string;
+  format: 'صورة' | 'تصميم' | 'مخطط' | 'فيديو';
+  aspectRatio: '1:1' | '16:9' | '4:3' | '9:16';
+  status: 'مكتمل' | 'قيد المراجعة';
+  createdAt: string;
+}
+
+export type ModelCategory = 'عام' | 'برمجة' | 'صور' | 'فيديو' | 'تحليل';
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  provider: string;
+  description: string;
+  category: ModelCategory;
+  contextWindow: string;
+  featuredInNewStrip?: boolean;
+  glyph: 'deepseek' | 'glm' | 'kimi' | 'gpt-image' | 'seedance' | 'gemini' | 'claude';
+  suggestedPrompt?: string;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  role: string;
+  instructions: string;
+  color: string;
+  defaultModelId: string;
+  greetingHint: string;
+  isDefault?: boolean;
+  fromMarketId?: string;
+}
+
+export interface ExecutionTarget {
+  id: 'local' | 'cloud' | 'sandbox';
+  label: string;
+  description: string;
+}
+
+export interface WorkspaceFolder {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  kind: 'file' | 'image' | 'code' | 'skill';
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  modelId: string;
+  agentId: string;
+  attachments?: ChatAttachment[];
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  agentId: string;
+  modelId: string;
+  folderId: string | null;
+  targetId: ExecutionTarget['id'];
+  messages: ChatMessage[];
+  updatedAt: string;
+}
+
+export type TaskStatus = 'pending' | 'in_progress' | 'done';
+export type TaskPriority = 'عالية' | 'متوسطة' | 'منخفضة';
+export type TaskKind = 'task' | 'goal';
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  kind: TaskKind;
+  dueDate: string;
+  folderName: string;
+  agentId: string;
+  progress: number;
+}
+
+export type LibraryCategory = 'الكل' | 'المستندات' | 'القوالب' | 'الأكواد' | 'الأفكار';
+
+export interface LibraryItem {
+  id: string;
+  title: string;
+  category: Exclude<LibraryCategory, 'الكل'>;
+  excerpt: string;
+  content: string;
+  updatedAt: string;
+  folderName: string;
+}
+
+export interface SkillItem {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  enabled: boolean;
+  usageCount: number;
+  promptTemplate: string;
+}
+
+export interface MarketplaceAgent {
+  id: string;
+  name: string;
+  author: string;
+  category: string;
+  description: string;
+  color: string;
+  defaultModelId: string;
+  instructions: string;
+  greetingHint: string;
+  installs: string;
+  featured?: boolean;
+}
+
+export interface AppSettings {
+  theme: 'light' | 'dark';
+  showNewStrip: boolean;
+  showMascotBubble: boolean;
+  fontSize: 'normal' | 'comfortable';
+  enterToSend: boolean;
+  displayName: string;
+}

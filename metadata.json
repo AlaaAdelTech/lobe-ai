@@ -1,0 +1,6 @@
+{
+  "name": "Lobe AI — مساحة عمل الوكلاء الذكية",
+  "description": "واجهة عربية احترافية متكاملة لإدارة الوكلاء الذكيين والمحادثات والمهام والمكتبة والمهارات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

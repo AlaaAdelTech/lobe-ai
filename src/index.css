@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-display: "Readex Pro", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-accent: #ff6700;
+  --color-accent-hover: #e85d00;
+  --color-accent-soft: #fff2e8;
+}
+
+:root {
+  --surface-canvas: #ffffff;
+  --surface-sidebar: #f7f6f3;
+  --surface-active: #efede7;
+  --surface-hover: #f2f0eb;
+  --surface-card: #ffffff;
+  --surface-subtle: #faf9f7;
+  --border-hairline: #e8e6e0;
+  --border-strong: #d8d5cd;
+  --ink-primary: #1a1917;
+  --ink-secondary: #5c5953;
+  --ink-muted: #8c8880;
+  --shadow-composer: 0 10px 34px -10px rgba(24, 20, 14, 0.07), 0 1px 3px rgba(24, 20, 14, 0.04);
+  --shadow-popover: 0 12px 36px -8px rgba(20, 18, 14, 0.12), 0 2px 6px rgba(20, 18, 14, 0.05);
+}
+
+.dark {
+  --surface-canvas: #141413;
+  --surface-sidebar: #1b1b19;
+  --surface-active: #272623;
+  --surface-hover: #22211f;
+  --surface-card: #1d1c1a;
+  --surface-subtle: #201f1d;
+  --border-hairline: #2d2c28;
+  --border-strong: #3d3b36;
+  --ink-primary: #f4f3ef;
+  --ink-secondary: #b7b3aa;
+  --ink-muted: #848078;
+  --shadow-composer: 0 14px 38px -10px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 16px 40px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  /* Custom refined scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(140, 136, 128, 0.25);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(140, 136, 128, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-surface {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-composer);
+}
+
+.popover-surface {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-popover);
+}
+
+.workspace-divider {
+  border-color: var(--border-hairline);
+}
