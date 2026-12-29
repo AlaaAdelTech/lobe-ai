@@ -168,7 +168,7 @@ test('filterInboxConversations, filterInboxCustomers, and filterInboxOrders filt
       orderNumber: 'ORD-1041',
       customerId: 'cust-1',
       storeId: 'store-salla',
-      storeName: 'متجر Axoz — Salla',
+      storeName: 'متجر Zinok — Salla',
       productName: 'هودي قطن ثقيل',
       variant: 'L / أسود',
       quantity: 2,
@@ -341,7 +341,7 @@ test('filterAgentsForMember scopes delegation agents strictly to current user an
   const agents: InboxAgentConfig[] = [
     {
       id: 'inbox-ag-customer',
-      name: 'Axoz Customer',
+      name: 'Zinok Customer',
       color: '#FF6700',
       responsibleMemberId: 'tm-1',
       autoReplyEnabled: true,
@@ -475,7 +475,7 @@ test('buildAgentActivityFeed aggregates agent replies and missions chronological
           conversationId: 'conv-1',
           role: 'agent',
           content: 'أهلاً بك، جاري مراجعة طلبك',
-          senderName: 'Axoz Customer',
+          senderName: 'Zinok Customer',
           responsibleMemberId: 'tm-1',
           responsibleMemberName: 'علاء عادل',
           createdAt: '2026-12-29T09:30:00Z',
@@ -527,7 +527,7 @@ test('buildInboxCopilotReply provides grounded summary in private general sessio
       createdAt: '2026-12-29T10:00:00Z',
     },
   ];
-  const reply = buildInboxCopilotReply('ملخص الطلبات', undefined, undefined, orders, 'Axoz Customer');
+  const reply = buildInboxCopilotReply('ملخص الطلبات', undefined, undefined, orders, 'Zinok Customer');
   assert.ok(reply.includes('500'));
   assert.ok(reply.includes('1'));
 });

@@ -71,7 +71,7 @@ test('buildAgentsFromTemplates creates localized agents without duplicating exis
   const existing: Agent[] = [
     {
       id: 'axoz',
-      name: 'Axoz',
+      name: 'Zinok',
       role: 'General',
       instructions: 'help',
       color: '#FF6700',

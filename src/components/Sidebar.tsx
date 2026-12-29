@@ -95,7 +95,7 @@ export function Sidebar() {
     themeMode,
     authUser,
     setActiveView,
-    selectAgent,
+    openAgentPage,
     startNewChat,
     openConversation,
     deleteConversation,
@@ -573,7 +573,9 @@ export function Sidebar() {
                 className="flex flex-col gap-0.5 overflow-hidden"
               >
                 {shownAgents.map((agent) => {
-                  const isActive = activeView === 'home' && activeAgentId === agent.id;
+                  const isActive =
+                    (activeView === 'home' || activeView === 'agent') &&
+                    activeAgentId === agent.id;
                   return (
                     <div
                       key={agent.id}
@@ -586,7 +588,7 @@ export function Sidebar() {
                     >
                       <button
                         type="button"
-                        onClick={() => selectAgent(agent.id)}
+                        onClick={() => openAgentPage(agent.id)}
                         className="flex flex-1 items-center gap-2.5 overflow-hidden rounded-md py-1 text-start text-[13.5px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6700]/40"
                       >
                         <AxozLogo color={agent.color} size="xs" />

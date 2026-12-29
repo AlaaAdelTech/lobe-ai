@@ -469,7 +469,7 @@ export const useInboxStore = create<InboxStoreState>()(
           customer,
           conv,
           state.inboxOrders,
-          agent?.name ?? 'Axoz Customer'
+          agent?.name ?? 'Zinok Customer'
         );
         const now = new Date().toISOString();
         const userMsg = {
@@ -483,7 +483,7 @@ export const useInboxStore = create<InboxStoreState>()(
           id: createId('cp-a'),
           conversationId: effectiveConvId,
           role: 'assistant' as const,
-          agentName: agent?.name ?? 'Axoz Customer',
+          agentName: agent?.name ?? 'Zinok Customer',
           content: replyText,
           createdAt: new Date(Date.now() + 200).toISOString(),
         };
@@ -1073,12 +1073,20 @@ export const useInboxStore = create<InboxStoreState>()(
     }),
     {
       name: 'axoz-inbox-v1',
-      version: 2,
+      version: 3,
       migrate: (persisted: unknown) => {
         const fresh = createInitialInboxModuleState();
         if (!persisted || typeof persisted !== 'object') return fresh;
         const p = persisted as Partial<InboxModuleState>;
         const legacyIds = new Set(['inbox-ag-sales', 'inbox-ag-support']);
+        const renameBrandText = (value?: string) =>
+          value ? value.replace(/\bAxoz\b/g, 'Zinok') : value;
+        const renameBrandDomain = (value: string) =>
+          value
+            .replace(/^axoz\.salla\.sa$/i, 'zinok.salla.sa')
+            .replace(/^axoz-store\.myshopify\.com$/i, 'zinok-store.myshopify.com')
+            .replace(/^axoz\.zid\.store$/i, 'zinok.zid.store')
+            .replace(/^shop\.axoz\.co$/i, 'shop.zinok.co');
         const customAgents = (p.inboxAgents ?? []).filter(
           (a) => !legacyIds.has(a.id) && a.id !== DEFAULT_INBOX_AGENT_ID
         );
@@ -1088,6 +1096,15 @@ export const useInboxStore = create<InboxStoreState>()(
           ...fresh,
           ...p,
           inboxAgents: [fresh.inboxAgents[0], ...customAgents],
+          inboxStores: (p.inboxStores ?? fresh.inboxStores).map((store) => ({
+            ...store,
+            name: renameBrandText(store.name) ?? store.name,
+            domain: renameBrandDomain(store.domain),
+          })),
+          inboxOrders: (p.inboxOrders ?? fresh.inboxOrders).map((order) => ({
+            ...order,
+            storeName: renameBrandText(order.storeName) ?? order.storeName,
+          })),
           inboxCustomers: (p.inboxCustomers ?? fresh.inboxCustomers).map((c) => {
             const seedMatch = seedCustomersMap.get(c.id);
             if (!seedMatch) return c;
@@ -1111,6 +1128,7 @@ export const useInboxStore = create<InboxStoreState>()(
               m.role === 'agent'
                 ? {
                     ...m,
+                    agentName: renameBrandText(m.agentName),
                     senderName: formatAgentChatLabel(m.responsibleMemberName ?? 'Team'),
                   }
                 : m
@@ -1121,7 +1139,13 @@ export const useInboxStore = create<InboxStoreState>()(
           ),
           inboxCopilotThreads:
             Array.isArray(p.inboxCopilotThreads) && p.inboxCopilotThreads.length > 0
-              ? p.inboxCopilotThreads
+              ? p.inboxCopilotThreads.map((thread) => ({
+                  ...thread,
+                  messages: thread.messages.map((m) => ({
+                    ...m,
+                    agentName: renameBrandText(m.agentName),
+                  })),
+                }))
               : fresh.inboxCopilotThreads,
           inboxActiveCopilotThreadId:
             p.inboxActiveCopilotThreadId ?? fresh.inboxActiveCopilotThreadId,

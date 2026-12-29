@@ -100,7 +100,7 @@ export const DEFAULT_LIBRARY_DOCS: LibraryDoc[] = [
 export const DEFAULT_DRIVE_FILES: DriveFileItem[] = [
   {
     id: 'drive-notes-png',
-    name: 'axoz-notes.png',
+    name: 'zinok-notes.png',
     category: 'images',
     mimeType: 'image/png',
     sizeBytes: 48200,

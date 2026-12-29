@@ -221,7 +221,7 @@ export const DEFAULT_FOLDERS: WorkspaceFolder[] = [
 export const DEFAULT_AGENTS: Agent[] = [
   {
     id: 'axoz',
-    name: 'Axoz',
+    name: 'Zinok',
     role: 'المساعد العام متعدد المهام',
     instructions:
       'أنت مساعد ذكي ومنظم باللغة العربية، تجيب بوضوح واختصار وتقدّم خطوات عملية قابلة للتنفيذ.',

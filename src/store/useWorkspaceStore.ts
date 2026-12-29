@@ -190,6 +190,10 @@ interface WorkspaceState {
 
   setActiveView: (view: NavView) => void;
   selectAgent: (agentId: string) => void;
+  openAgentPage: (agentId: string) => void;
+  startAgentNewTopic: () => void;
+  openAgentTopic: (conversationId: string) => void;
+  renameConversation: (conversationId: string, title: string) => void;
   startNewChat: () => void;
   openConversation: (conversationId: string) => void;
   deleteConversation: (conversationId: string) => void;
@@ -206,6 +210,7 @@ interface WorkspaceState {
   regenerateLastReply: () => void;
 
   createAgent: (agent: Omit<Agent, 'id'>) => void;
+  updateAgent: (agentId: string, partial: Partial<Omit<Agent, 'id'>>) => void;
   deleteAgent: (agentId: string) => void;
   toggleInstallMarketAgent: (marketId: string) => void;
 
@@ -458,6 +463,54 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         });
       },
 
+      openAgentPage: (agentId) => {
+        const agent = get().agents.find((a) => a.id === agentId);
+        if (!agent) return;
+        set({
+          activeAgentId: agent.id,
+          selectedModelId: agent.defaultModelId,
+          activeView: 'agent',
+          activeConversationId: null,
+          composerDraft: '',
+          composerAttachments: [],
+          isMobileSidebarOpen: false,
+        });
+      },
+
+      startAgentNewTopic: () =>
+        set({
+          activeView: 'agent',
+          activeConversationId: null,
+          composerDraft: '',
+          composerAttachments: [],
+          isMobileSidebarOpen: false,
+        }),
+
+      openAgentTopic: (conversationId) => {
+        const conv = get().conversations.find((c) => c.id === conversationId);
+        if (!conv) return;
+        set({
+          activeView: 'agent',
+          activeAgentId: conv.agentId,
+          activeConversationId: conv.id,
+          selectedModelId: conv.modelId,
+          selectedFolderId: conv.folderId,
+          selectedTargetId: conv.targetId,
+          isSearchOpen: false,
+          isMobileSidebarOpen: false,
+        });
+      },
+
+      renameConversation: (conversationId, title) => {
+        const clean = title.trim();
+        if (!clean) return;
+        set((state) => ({
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId ? { ...c, title: clean } : c
+          ),
+        }));
+      },
+
       startNewChat: () =>
         set({
           activeView: 'home',
@@ -579,7 +632,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
 
         set({
-          activeView: 'home',
+          activeView: state.activeView === 'agent' ? 'agent' : 'home',
           activeConversationId: convId,
           conversations: nextConversations,
           composerDraft: '',
@@ -692,12 +745,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           agents: [...state.agents, newAgent],
           activeAgentId: newAgent.id,
           selectedModelId: newAgent.defaultModelId,
-          activeView: 'home',
+          activeView: 'agent',
           activeConversationId: null,
           isAddAgentOpen: false,
           toastMessage: `تمت إضافة الوكيل «${newAgent.name}» بنجاح`,
         }));
       },
+
+      updateAgent: (agentId, partial) =>
+        set((state) => ({
+          agents: state.agents.map((agent) =>
+            agent.id === agentId ? { ...agent, ...partial } : agent
+          ),
+        })),
 
       deleteAgent: (agentId) =>
         set((state) => {
@@ -1536,11 +1596,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const toastMessage =
             addedAgents.length > 0
               ? effectiveLocale === 'ar'
-                ? `مرحباً بك في Axoz! تمت إضافة ${addedAgents.length} وكيل إلى قائمتك.`
-                : `Welcome to Axoz! Added ${addedAgents.length} agent${addedAgents.length > 1 ? 's' : ''} to your list.`
+                ? `مرحباً بك في Zinok! تمت إضافة ${addedAgents.length} وكيل إلى قائمتك.`
+                : `Welcome to Zinok! Added ${addedAgents.length} agent${addedAgents.length > 1 ? 's' : ''} to your list.`
               : effectiveLocale === 'ar'
-                ? 'مرحباً بك في مساحة عمل Axoz!'
-                : 'Welcome to your Axoz workspace!';
+                ? 'مرحباً بك في مساحة عمل Zinok!'
+                : 'Welcome to your Zinok workspace!';
 
           return {
             onboardingCompleted: true,
@@ -1788,14 +1848,43 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           createInitialTasksModuleState()
         );
         const libDefaults: LibraryModuleState = createInitialLibraryModuleState();
+        const migratedAgents = Array.isArray(persisted.agents)
+          ? persisted.agents.map((agent) =>
+              agent.id === 'axoz' && (agent.name === 'Axoz' || agent.name === 'axoz')
+                ? { ...agent, name: 'Zinok' }
+                : agent
+            )
+          : currentState.agents;
+        const migratedDriveFiles = Array.isArray(persisted.driveFiles)
+          ? persisted.driveFiles.map((file) =>
+              file.id === 'drive-notes-png' && file.name === 'axoz-notes.png'
+                ? { ...file, name: 'zinok-notes.png' }
+                : file
+            )
+          : libDefaults.driveFiles;
+        const rawChannels = persisted.storageChannels
+          ? { ...createInitialStorageChannels(), ...persisted.storageChannels }
+          : libDefaults.storageChannels;
+        const migratedChannels = {
+          ...rawChannels,
+          r2:
+            rawChannels.r2?.accountLabel === 'axoz-media-bucket'
+              ? { ...rawChannels.r2, accountLabel: 'zinok-media-bucket' }
+              : rawChannels.r2,
+          s3:
+            rawChannels.s3?.accountLabel === 'eu-west-2 / axoz-archive'
+              ? { ...rawChannels.s3, accountLabel: 'eu-west-2 / zinok-archive' }
+              : rawChannels.s3,
+        };
         return {
           ...currentState,
           ...persisted,
           ...tasksModule,
+          agents: migratedAgents,
           libraryDocs: Array.isArray(persisted.libraryDocs) ? persisted.libraryDocs : libDefaults.libraryDocs,
           knowledgeBases: Array.isArray(persisted.knowledgeBases) ? persisted.knowledgeBases : libDefaults.knowledgeBases,
           kbFolders: Array.isArray(persisted.kbFolders) ? persisted.kbFolders : libDefaults.kbFolders,
-          driveFiles: Array.isArray(persisted.driveFiles) ? persisted.driveFiles : libDefaults.driveFiles,
+          driveFiles: migratedDriveFiles,
           libraryAttachments: Array.isArray(persisted.libraryAttachments)
             ? persisted.libraryAttachments
             : libDefaults.libraryAttachments,
@@ -1833,9 +1922,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           installedStorageIds: Array.isArray(persisted.installedStorageIds)
             ? persisted.installedStorageIds
             : libDefaults.installedStorageIds,
-          storageChannels: persisted.storageChannels
-            ? { ...createInitialStorageChannels(), ...persisted.storageChannels }
-            : libDefaults.storageChannels,
+          storageChannels: migratedChannels,
           sidebarLayout: normalizeSidebarLayout(persisted.sidebarLayout),
           homeLayout: normalizeHomeLayout(persisted.homeLayout),
           onboardingCompleted:

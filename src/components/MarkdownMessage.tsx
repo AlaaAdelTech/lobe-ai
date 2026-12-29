@@ -66,7 +66,7 @@ export function MarkdownMessage({ content }: { content: string }) {
   const segments = content.split(/(```[\s\S]*?```)/g);
 
   return (
-    <div className="space-y-2 text-[14.5px] leading-7 text-[var(--ink-primary)]">
+    <div dir="auto" className="space-y-2 text-[14.5px] leading-7 text-[var(--ink-primary)]">
       {segments.map((segment, sIdx) => {
         if (segment.startsWith('```') && segment.endsWith('```')) {
           const inner = segment.slice(3, -3);

@@ -1259,10 +1259,10 @@ export function InboxSettingsModal({
               </div>
               <ol className="list-decimal list-inside space-y-1 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
                 <li>
-                  الوكيل الافتراضي <strong className="text-[var(--ink-primary)]">Axoz Customer</strong> مخصص لخدمة العملاء وجاهز للعمل فوراً.
+                  الوكيل الافتراضي <strong className="text-[var(--ink-primary)]">Zinok Customer</strong> مخصص لخدمة العملاء وجاهز للعمل فوراً.
                 </li>
                 <li>
-                  يمكنك <strong>استضافة أي وكيل</strong> أنشأته بالفعل في مساحة عمل Axoz من القائمة أدناه بنقرة واحدة، أو <strong>إنشاء وكيل جديد</strong> مباشرة هنا.
+                  يمكنك <strong>استضافة أي وكيل</strong> أنشأته بالفعل في مساحة عمل Zinok من القائمة أدناه بنقرة واحدة، أو <strong>إنشاء وكيل جديد</strong> مباشرة هنا.
                 </li>
                 <li>
                   عند رد أي وكيل داخل المحادثة، يظهر للعميل وللفريق فقط باسم{' '}

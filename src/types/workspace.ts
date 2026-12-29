@@ -1,5 +1,6 @@
 export type NavView =
   | 'home'
+  | 'agent'
   | 'tasks'
   | 'library'
   | 'skills'
@@ -8,7 +9,7 @@ export type NavView =
   | 'memory'
   | 'market';
 
-export type SidebarNavId = Exclude<NavView, 'home'>;
+export type SidebarNavId = Exclude<NavView, 'home' | 'agent'>;
 
 export type SidebarSectionId =
   | 'favorites'
@@ -71,6 +72,56 @@ export interface ModelOption {
   suggestedPrompt?: string;
 }
 
+export interface AgentCharacterCardTrait {
+  title: string;
+  detail: string;
+}
+
+export interface AgentCharacterCard {
+  mbti: string;
+  zodiac: string;
+  gender: string;
+  personalityTags: string;
+  catchphrase: string;
+  sheetImage?: string;
+  habits: [AgentCharacterCardTrait, AgentCharacterCardTrait];
+  objects: [AgentCharacterCardTrait, AgentCharacterCardTrait];
+  speakingStyle: string;
+  replyingText: string;
+  openingLine: string;
+}
+
+export interface AgentAttachedFile {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  addedAt: string;
+}
+
+export interface AgentKnowledgeConfig {
+  documentRules: string;
+  attachedKbIds: string[];
+  disabledKbIds: string[];
+  files: AgentAttachedFile[];
+}
+
+export interface AgentEngineConfig {
+  engineId: string;
+  cliCommand?: string;
+  workingDir?: string;
+  endpointUrl?: string;
+}
+
+export interface AgentMemoryToolConfig {
+  maxItems: number;
+  autoSave: boolean;
+}
+
+export interface AgentToolsConfig {
+  disabledToolIds: string[];
+  memoryConfig?: AgentMemoryToolConfig;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -81,6 +132,16 @@ export interface Agent {
   greetingHint: string;
   isDefault?: boolean;
   fromMarketId?: string;
+  environment?: 'auto' | 'cloud' | 'local' | 'sandbox';
+  cliEngine?: 'claude-code' | 'codex' | 'gemini-cli' | 'opencode';
+  handle?: string;
+  description?: string;
+  coverImage?: string;
+  characterCard?: AgentCharacterCard;
+  knowledgeConfig?: AgentKnowledgeConfig;
+  reasoningEffort?: ReasoningEffort;
+  engineConfig?: AgentEngineConfig;
+  toolsConfig?: AgentToolsConfig;
 }
 
 export interface ExecutionTarget {

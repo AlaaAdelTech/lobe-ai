@@ -11,7 +11,7 @@ const EMPTY_DATA: PaletteDataSource = {
   agents: [
     {
       id: 'ag-1',
-      name: 'Axoz',
+      name: 'Zinok',
       role: 'General assistant',
       instructions: '',
       color: '#FF6700',

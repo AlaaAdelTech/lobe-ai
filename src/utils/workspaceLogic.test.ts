@@ -63,7 +63,7 @@ test('filterLibraryItems and filterSkills filter accurately', () => {
 });
 
 test('searchWorkspace finds matching items across entities', () => {
-  const result = searchWorkspace('Axoz', {
+  const result = searchWorkspace('Zinok', {
     conversations: [],
     tasks: DEFAULT_TASKS,
     library: DEFAULT_LIBRARY,
@@ -82,7 +82,7 @@ test('generateContextualReply includes model, agent, and code block when request
     targetLabel: 'هذا الكمبيوتر',
     activeSkills: ['مراجع الشيفرة'],
   });
-  assert.ok(reply.includes('Axoz'));
+  assert.ok(reply.includes('Zinok'));
   assert.ok(reply.includes('GLM-5.2'));
   assert.ok(reply.includes('```tsx'));
 });

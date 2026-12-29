@@ -420,7 +420,7 @@ export function resolveAgentAttribution(
     members.find((m) => m.id === agent?.responsibleMemberId) ?? fallbackMember;
 
   return {
-    agentName: agent?.name ?? 'Axoz Customer',
+    agentName: agent?.name ?? 'Zinok Customer',
     responsibleMemberId: member?.id ?? 'unassigned',
     responsibleMemberName: member?.name ?? 'Team',
   };

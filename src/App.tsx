@@ -3,6 +3,7 @@ import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
+import { AgentView } from './components/AgentView';
 import { TasksView } from './components/TasksView';
 import { LibraryView } from './components/LibraryView';
 import { SkillsView } from './components/SkillsView';
@@ -148,8 +149,8 @@ export default function App() {
           dir="rtl"
           className="relative flex h-screen w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--ink-primary)]"
         >
-          {/* Main Workspace Sidebar (hidden inside dedicated full-screen Library & Inbox) */}
-          {activeView !== 'library' && activeView !== 'inbox' && <Sidebar />}
+          {/* Main Workspace Sidebar (hidden inside dedicated full-screen Library, Inbox & Agent) */}
+          {activeView !== 'library' && activeView !== 'inbox' && activeView !== 'agent' && <Sidebar />}
 
           {/* Main Workspace Viewport */}
           <main className="relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--surface-canvas)]">
@@ -163,6 +164,7 @@ export default function App() {
                 className="h-full w-full"
               >
                 {activeView === 'home' && <HomeView />}
+                {activeView === 'agent' && <AgentView />}
                 {activeView === 'tasks' && <TasksView />}
                 {activeView === 'library' && <LibraryView />}
                 {activeView === 'skills' && <SkillsView />}
@@ -193,6 +195,7 @@ export default function App() {
                 transition={{ duration: 0.18 }}
                 role="status"
                 aria-live="polite"
+                dir="auto"
                 className="popover-surface fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-2 text-[13px] font-medium text-[var(--ink-primary)] whitespace-nowrap"
               >
                 {toastMessage}

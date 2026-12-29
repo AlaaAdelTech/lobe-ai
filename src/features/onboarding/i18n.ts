@@ -71,7 +71,7 @@ export interface OnboardingCopy {
 
 export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
   ar: {
-    brandName: 'Axoz',
+    brandName: 'Zinok',
     header: {
       followSystem: 'تلقائي مع النظام',
       languageLabel: {
@@ -95,7 +95,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
       close: 'إغلاق',
     },
     welcome: {
-      title: 'مرحباً بك، أنا Axoz',
+      title: 'مرحباً بك، أنا Zinok',
       subtitle: 'مساعدك الذكي لتنظيم الوكلاء، بناء المهام، وإدارة مساحة عملك بوضوح.',
       features: [
         {
@@ -116,7 +116,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
       ],
       privacySummary:
         'يمكنك اختيار مشاركة بيانات استخدام مجهولة لتحسين التجربة باستمرار، ويمكنك تغيير هذا التفضيل في أي وقت من الإعدادات.',
-      telemetryLabel: 'لنطوّر Axoz معاً ببيانات استخدام مجهولة',
+      telemetryLabel: 'لنطوّر Zinok معاً ببيانات استخدام مجهولة',
       cta: 'لنبدأ الآن',
       footnotePrefix: 'جميع البيانات المحفوظة تبقى محلية ومحمية داخل مساحة عملك. بالمتابعة فأنت توافق على ',
       termsLink: 'الشروط والأحكام',
@@ -179,7 +179,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
     policies: {
       termsTitle: 'الشروط والأحكام',
       termsBody: [
-        'تتيح لك مساحة عمل Axoz تنظيم الوكلاء والمهام والمستندات والمهارات محلياً داخل متصفحك.',
+        'تتيح لك مساحة عمل Zinok تنظيم الوكلاء والمهام والمستندات والمهارات محلياً داخل متصفحك.',
         'أنت تحتفظ بالملكية الكاملة لجميع المحتويات والمحادثات والقوالب التي تنشئها داخل المساحة.',
         'يمكنك إعادة ضبط البيانات المحلية أو تغيير إعدادات التفضيل في أي وقت من لوحة الإعدادات.',
       ],
@@ -192,7 +192,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
     },
   },
   en: {
-    brandName: 'Axoz',
+    brandName: 'Zinok',
     header: {
       followSystem: 'Follow system',
       languageLabel: {
@@ -216,7 +216,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
       close: 'Close',
     },
     welcome: {
-      title: "Hey there, I'm Axoz",
+      title: "Hey there, I'm Zinok",
       subtitle: 'Your agent concierge—here to help you think, create, and manage agents and groups.',
       features: [
         {
@@ -237,7 +237,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
       ],
       privacySummary:
         'We use anonymized preferences to continuously improve the experience. You can change this anytime in your privacy preferences.',
-      telemetryLabel: "Let's make Axoz even better together",
+      telemetryLabel: "Let's make Zinok even better together",
       cta: "Let's get started",
       footnotePrefix:
         'All preferences stay protected locally inside your workspace. By continuing, you confirm that you understand and agree to the ',
@@ -301,7 +301,7 @@ export const ONBOARDING_COPY: Record<EffectiveLocale, OnboardingCopy> = {
     policies: {
       termsTitle: 'Terms and Conditions',
       termsBody: [
-        'Axoz stores your workspace agents, preferences, tasks, and documents locally in your browser.',
+        'Zinok stores your workspace agents, preferences, tasks, and documents locally in your browser.',
         'You keep full ownership over every prompt, note, agent configuration, and conversation you create.',
         'You can update these settings or reset local workspace data anytime from the Settings panel.',
       ],

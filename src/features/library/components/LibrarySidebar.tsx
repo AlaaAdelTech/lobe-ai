@@ -395,8 +395,8 @@ export function LibrarySidebar({
             type="button"
             onClick={onGoHomeWorkspace}
             className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-secondary)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
-            aria-label={isRtl ? 'العودة إلى الرئيسية' : 'Back to Axoz home'}
-            title={isRtl ? 'العودة إلى الرئيسية' : 'Back to Axoz home'}
+            aria-label={isRtl ? 'العودة إلى الرئيسية' : 'Back to Zinok home'}
+            title={isRtl ? 'العودة إلى الرئيسية' : 'Back to Zinok home'}
           >
             <Home className="h-3.5 w-3.5" strokeWidth={1.8} />
           </button>

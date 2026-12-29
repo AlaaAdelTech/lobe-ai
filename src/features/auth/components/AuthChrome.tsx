@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Globe, Monitor, Moon, Sun, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AxozLogo } from '../../../components/BrandMarks';
+import { ZinokWordmark } from '../../../components/BrandMarks';
 import { cn } from '../../../utils/cn';
 import { LANGUAGE_OPTIONS } from '../../onboarding/data';
 import { ONBOARDING_COPY } from '../../onboarding/i18n';
@@ -71,19 +71,19 @@ export function AuthChrome({
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       className="flex min-h-screen w-full flex-col bg-[var(--surface-canvas)] text-[var(--ink-primary)]"
     >
-      {/* Top corner Axoz avatar mark */}
+      {/* Top corner Zinok wordmark */}
       <header className="flex h-16 shrink-0 items-center justify-between px-5 sm:px-7">
         <button
           type="button"
           onClick={onClose}
           disabled={!onClose}
-          aria-label={onClose ? copy.footer.closeLabel : 'Axoz'}
+          aria-label={onClose ? copy.footer.closeLabel : 'Zinok'}
           className={cn(
-            'inline-flex items-center gap-2 rounded-xl p-1 transition',
+            'inline-flex items-center rounded-xl px-1.5 py-1 transition',
             onClose && 'hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6700]/40'
           )}
         >
-          <AxozLogo size="md" className="h-9 w-9" />
+          <ZinokWordmark className="text-[22px]" />
         </button>
 
         {onClose && (

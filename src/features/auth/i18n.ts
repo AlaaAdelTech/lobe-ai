@@ -70,7 +70,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
   ar: {
     signInEmail: {
       titleLine1: 'سجّل دخولك أو أنشئ',
-      titleLine2: 'حسابك في Axoz',
+      titleLine2: 'حسابك في Zinok',
       googleButton: 'المتابعة باستخدام Google',
       googleLoading: 'جاري الاتصال بحساب Google...',
       orDivider: 'أو',
@@ -95,7 +95,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
       backToEmail: 'العودة لتغيير البريد الإلكتروني',
     },
     signUp: {
-      title: 'إنشاء حساب Axoz جديد',
+      title: 'إنشاء حساب Zinok جديد',
       emailPlaceholder: 'أدخل بريدك الإلكتروني',
       emailLabel: 'البريد الإلكتروني',
       passwordPlaceholder: 'أدخل كلمة المرور (8 أحرف على الأقل)',
@@ -146,7 +146,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
     policies: {
       termsTitle: 'شروط الخدمة',
       termsBody: [
-        'يوفّر لك حساب Axoz المحلي تجربة مخصصة لحفظ تفضيلاتك وإعدادات الوكلاء داخل جهازك.',
+        'يوفّر لك حساب Zinok المحلي تجربة مخصصة لحفظ تفضيلاتك وإعدادات الوكلاء داخل جهازك.',
         'يتم حفظ بيانات الاعتماد بصيغة مشفّرة (SHA-256 مملّحة) دون تخزين كلمات المرور كنص واضح.',
         'يمكنك حذف البيانات أو تسجيل الخروج في أي وقت من قائمة الحساب أو الإعدادات.',
       ],
@@ -161,7 +161,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
   en: {
     signInEmail: {
       titleLine1: 'Sign up or sign in to your',
-      titleLine2: 'Axoz account',
+      titleLine2: 'Zinok account',
       googleButton: 'Continue with Google',
       googleLoading: 'Connecting to Google...',
       orDivider: 'OR',
@@ -186,7 +186,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
       backToEmail: 'Back to change email',
     },
     signUp: {
-      title: 'Create an Axoz account',
+      title: 'Create a Zinok account',
       emailPlaceholder: 'Enter your email address',
       emailLabel: 'Email address',
       passwordPlaceholder: 'Enter your password',
@@ -237,7 +237,7 @@ export const AUTH_COPY: Record<EffectiveLocale, AuthCopy> = {
     policies: {
       termsTitle: 'Terms of Service',
       termsBody: [
-        'Your Axoz workspace account keeps your preferences, display name, and agent setup saved locally.',
+        'Your Zinok workspace account keeps your preferences, display name, and agent setup saved locally.',
         'Passwords are stored strictly as salted SHA-256 digests and never in plain text.',
         'You can sign out or reset local data anytime from the account menu or Settings.',
       ],

@@ -370,12 +370,12 @@ export function InboxView() {
         <button
           type="button"
           onClick={() => setActiveView('home')}
-          title="العودة إلى الرئيسية في Axoz"
+          title="العودة إلى الرئيسية في Zinok"
           className="flex min-w-0 items-center gap-2.5 rounded-xl p-1 text-start transition hover:bg-[var(--surface-hover)]"
         >
           <AxozLogo color="#FF6700" size="sm" className="h-8 w-8 shrink-0" />
           <div className="min-w-0">
-            <div className="truncate font-display text-[13.5px] font-bold leading-tight">Axoz</div>
+            <div className="truncate font-display text-[13.5px] font-bold leading-tight">Zinok</div>
             <div className="truncate text-[10.5px] text-[var(--ink-muted)]">
               مركز خدمة العملاء الموحد
             </div>

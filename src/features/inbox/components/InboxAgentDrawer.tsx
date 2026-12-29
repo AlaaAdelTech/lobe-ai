@@ -666,7 +666,7 @@ export function InboxAgentDrawer({
             <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#FF6700]" />
             <span className="leading-snug">
               تعمل على الوكيل الافتراضي{' '}
-              <strong className="text-[var(--ink-primary)]">Axoz Customer</strong> — اضغط هنا
+              <strong className="text-[var(--ink-primary)]">Zinok Customer</strong> — اضغط هنا
               لاستضافة وكلاء من مساحتك.
             </span>
           </button>
@@ -910,7 +910,7 @@ export function InboxAgentDrawer({
                       <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#FF6700]">
                         <span className="inline-flex items-center gap-1">
                           <Sparkles className="h-3 w-3" />
-                          <span>{m.agentName ?? activeAgent?.name ?? 'Axoz Customer'}</span>
+                          <span>{m.agentName ?? activeAgent?.name ?? 'Zinok Customer'}</span>
                         </span>
                         <span className="font-normal text-[10px] text-[var(--ink-muted)] tabular-nums">
                           {formatInboxTime(m.createdAt)}

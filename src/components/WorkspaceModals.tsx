@@ -14,11 +14,10 @@ import {
   MessageCircle,
   Check,
 } from 'lucide-react';
-import { AGENT_COLORS, DEFAULT_MODELS } from '../data/seedData';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveEffectiveLocale } from '../features/onboarding/onboardingLogic';
+import { CreateAgentModal } from '../features/agents/components/CreateAgentModal';
 import type { HelpCenterTab } from '../types/workspace';
-import { AxozLogo } from './BrandMarks';
 import { cn } from '../utils/cn';
 
 function ModalShell({
@@ -117,35 +116,7 @@ export function WorkspaceModals() {
   );
   const isAr = locale === 'ar';
 
-  // Add Agent form state
-  const [name, setName] = useState('');
-  const [role, setRole] = useState('');
-  const [greetingHint, setGreetingHint] = useState('كيف أساعدك اليوم؟');
-  const [instructions, setInstructions] = useState('');
-  const [color, setColor] = useState(AGENT_COLORS[2].value);
-  const [defaultModelId, setDefaultModelId] = useState(DEFAULT_MODELS[0].id);
-  const [agentError, setAgentError] = useState('');
   const [feedbackNote, setFeedbackNote] = useState('');
-
-  const handleCreateAgent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setAgentError('يرجى إدخال اسم الوكيل.');
-      return;
-    }
-    createAgent({
-      name: name.trim(),
-      role: role.trim() || 'وكيل مخصص',
-      greetingHint: greetingHint.trim() || 'ما الذي ترغب في العمل عليه؟',
-      instructions: instructions.trim() || 'ساعد المستخدم بدقة واختصار باللغة العربية.',
-      color,
-      defaultModelId,
-    });
-    setName('');
-    setRole('');
-    setInstructions('');
-    setAgentError('');
-  };
 
   const helpTabs: Array<{ id: HelpCenterTab; ar: string; en: string; icon: typeof BookOpen }> = [
     { id: 'docs', ar: 'التوثيق', en: 'Documentation', icon: BookOpen },
@@ -157,124 +128,13 @@ export function WorkspaceModals() {
 
   return (
     <>
-      {/* 1. Add Agent Modal */}
-      <ModalShell
+      {/* 1. Create Agent Modal (04-agents/01-add-agent) */}
+      <CreateAgentModal
         open={isAddAgentOpen}
+        isAr={isAr}
         onClose={() => setModal('addAgent', false)}
-        title="إضافة وكيل جديد"
-      >
-        <form onSubmit={handleCreateAgent} className="space-y-4">
-          <div className="flex items-center gap-4 rounded-xl bg-[var(--surface-subtle)] p-3.5">
-            <AxozLogo color={color} size="md" animated className="h-12 w-12" />
-            <div className="flex flex-wrap gap-2">
-              {AGENT_COLORS.map((c) => (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() => setColor(c.value)}
-                  aria-label={`لون ${c.name}`}
-                  className={cn(
-                    'h-7 w-7 rounded-full transition-transform',
-                    color === c.value ? 'scale-110 ring-2 ring-offset-2 ring-[var(--ink-primary)]' : 'hover:scale-105'
-                  )}
-                  style={{ backgroundColor: c.value }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-                اسم الوكيل
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (agentError) setAgentError('');
-                }}
-                placeholder="مثال: محلل البيانات"
-                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3.5 text-[13.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-              />
-              {agentError && <p className="mt-1 text-[12px] text-red-600">{agentError}</p>}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-                الدور التخصصي
-              </label>
-              <input
-                type="text"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                placeholder="مثال: تحليل التقارير والأرقام"
-                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3.5 text-[13.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-                النموذج الافتراضي
-              </label>
-              <select
-                dir="ltr"
-                value={defaultModelId}
-                onChange={(e) => setDefaultModelId(e.target.value)}
-                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 font-mono text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-              >
-                {DEFAULT_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-                عبارة الترحيب
-              </label>
-              <input
-                type="text"
-                value={greetingHint}
-                onChange={(e) => setGreetingHint(e.target.value)}
-                className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-              التعليمات الأساسية للوكيل
-            </label>
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              rows={3}
-              placeholder="اكتب أسلوب الرد والمهام التي يركز عليها هذا الوكيل..."
-              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3 text-[13.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setModal('addAgent', false)}
-              className="h-9 rounded-xl px-4 text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="h-9 rounded-xl bg-[#FF6700] px-5 text-[13px] font-medium text-white hover:bg-[#e85d00]"
-            >
-              إنشاء الوكيل
-            </button>
-          </div>
-        </form>
-      </ModalShell>
+        onCreate={(payload) => createAgent(payload)}
+      />
 
       {/* Search modal is mounted separately in CommandPaletteModal */}
 
@@ -298,7 +158,7 @@ export function WorkspaceModals() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
-                    {authUser ? authUser.displayName : 'حساب Axoz'}
+                    {authUser ? authUser.displayName : 'حساب Zinok'}
                   </span>
                   {authUser?.provider === 'google' && (
                     <span className="shrink-0 text-[11px] font-medium text-[var(--ink-muted)]">
@@ -452,7 +312,7 @@ export function WorkspaceModals() {
       <ModalShell
         open={isHelpOpen}
         onClose={() => setModal('help', false)}
-        title={isAr ? 'مركز مساعدة Axoz' : 'Axoz Help Center'}
+        title={isAr ? 'مركز مساعدة Zinok' : 'Zinok Help Center'}
         maxWidth="max-w-xl"
       >
         <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-4">
@@ -550,8 +410,8 @@ export function WorkspaceModals() {
             >
               <p className="text-[13px] text-[var(--ink-secondary)]">
                 {isAr
-                  ? 'أرسل اقتراحك أو ملاحظتك لتحسين تجربة العمل في Axoz.'
-                  : 'Share feedback or feature requests to help improve Axoz.'}
+                  ? 'أرسل اقتراحك أو ملاحظتك لتحسين تجربة العمل في Zinok.'
+                  : 'Share feedback or feature requests to help improve Zinok.'}
               </p>
               <textarea
                 rows={4}
@@ -603,8 +463,8 @@ export function WorkspaceModals() {
             <div className="space-y-3 text-[13.5px]">
               <p className="text-[var(--ink-secondary)]">
                 {isAr
-                  ? 'يمكنك تثبيت Axoz كتطبيق سريع من قائمة المتصفح (Add to Dock / Install app) للوصول المباشر من سطح المكتب أو الجوال.'
-                  : 'You can install Axoz directly from your browser menu (Install app / Add to Dock) for instant desktop or mobile access.'}
+                  ? 'يمكنك تثبيت Zinok كتطبيق سريع من قائمة المتصفح (Add to Dock / Install app) للوصول المباشر من سطح المكتب أو الجوال.'
+                  : 'You can install Zinok directly from your browser menu (Install app / Add to Dock) for instant desktop or mobile access.'}
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3">
@@ -627,8 +487,8 @@ export function WorkspaceModals() {
             <div className="space-y-3 text-[13.5px]">
               <p className="text-[var(--ink-secondary)]">
                 {isAr
-                  ? 'انضم إلى مجتمع مطوري ومستخدمي Axoz لمشاركة القوالب والمهارات وطرح الأسئلة.'
-                  : 'Connect with the Axoz community to share templates, skills, and workflows.'}
+                  ? 'انضم إلى مجتمع مطوري ومستخدمي Zinok لمشاركة القوالب والمهارات وطرح الأسئلة.'
+                  : 'Connect with the Zinok community to share templates, skills, and workflows.'}
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">

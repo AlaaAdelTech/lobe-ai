@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Globe, Monitor, Moon, Sun } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AxozLogo } from '../../../components/BrandMarks';
+import { ZinokWordmark } from '../../../components/BrandMarks';
 import { cn } from '../../../utils/cn';
 import { LANGUAGE_OPTIONS } from '../data';
 import { cycleThemeMode } from '../onboardingLogic';
@@ -49,12 +49,7 @@ export function OnboardingHeader({
 
   return (
     <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between bg-[var(--surface-canvas)]/90 px-5 backdrop-blur-sm sm:px-7">
-      <div className="inline-flex items-center gap-2 select-none">
-        <AxozLogo size="xs" />
-        <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-[var(--ink-primary)]">
-          {copy.brandName}
-        </span>
-      </div>
+      <ZinokWordmark className="text-[20px]" />
 
       <div className="flex items-center gap-2">
         {/* Language selector popover */}

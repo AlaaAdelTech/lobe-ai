@@ -1,6 +1,136 @@
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import type { ModelOption } from '../types/workspace';
 import { cn } from '../utils/cn';
+
+const IDLE_OFFSETS = [
+  { x: 0, y: 0 },
+  { x: 1.9, y: -0.6 },
+  { x: -1.8, y: -0.4 },
+  { x: 1.3, y: 0.9 },
+  { x: -1.1, y: 0.8 },
+];
+
+/**
+ * Calm, non-distracting eye controller:
+ * - Occasional natural blink every ~4.5–6.5s
+ * - Rare subtle idle glance when pointer is still
+ * - Soft, clamped pointer look that eases back to center after ~1.4s of stillness
+ */
+function useSubtleMascotEyes(
+  ref: React.RefObject<HTMLElement | null>,
+  enabled: boolean
+) {
+  const prefersReducedMotion = useReducedMotion();
+  const active = enabled && !prefersReducedMotion;
+  const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
+  const [isBlinking, setIsBlinking] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      setEyeOffset({ x: 0, y: 0 });
+      setIsBlinking(false);
+      return;
+    }
+
+    let blinkTimer: number | undefined;
+    let blinkEndTimer: number | undefined;
+    let glanceTimer: number | undefined;
+    let glanceResetTimer: number | undefined;
+    let pointerResetTimer: number | undefined;
+    let rafId: number | undefined;
+    let lastPointerMoveAt = 0;
+
+    const scheduleBlink = () => {
+      const delay = 4200 + Math.random() * 2600;
+      blinkTimer = window.setTimeout(() => {
+        setIsBlinking(true);
+        blinkEndTimer = window.setTimeout(() => {
+          setIsBlinking(false);
+          scheduleBlink();
+        }, 150);
+      }, delay);
+    };
+
+    const scheduleGlance = () => {
+      const delay = 6800 + Math.random() * 3600;
+      glanceTimer = window.setTimeout(() => {
+        // Skip idle glance if the user recently moved the mouse
+        if (Date.now() - lastPointerMoveAt > 2500) {
+          const next =
+            IDLE_OFFSETS[1 + Math.floor(Math.random() * (IDLE_OFFSETS.length - 1))];
+          setEyeOffset(next);
+          glanceResetTimer = window.setTimeout(() => {
+            if (Date.now() - lastPointerMoveAt > 2500) {
+              setEyeOffset({ x: 0, y: 0 });
+            }
+          }, 1150);
+        }
+        scheduleGlance();
+      }, delay);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const el = ref.current;
+      if (!el) return;
+
+      lastPointerMoveAt = Date.now();
+      if (pointerResetTimer) window.clearTimeout(pointerResetTimer);
+      if (glanceResetTimer) window.clearTimeout(glanceResetTimer);
+
+      if (rafId) window.cancelAnimationFrame(rafId);
+      const clientX = event.clientX;
+      const clientY = event.clientY;
+      rafId = window.requestAnimationFrame(() => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1) {
+          setEyeOffset({ x: 0, y: 0 });
+          return;
+        }
+        const strength = Math.tanh(dist / 260) * 2.5;
+        setEyeOffset({
+          x: Number(((dx / dist) * strength).toFixed(2)),
+          y: Number(((dy / dist) * (strength * 0.8)).toFixed(2)),
+        });
+      });
+
+      // Return eyes smoothly to resting center after mouse stops moving
+      pointerResetTimer = window.setTimeout(() => {
+        setEyeOffset({ x: 0, y: 0 });
+      }, 1400);
+    };
+
+    const handlePointerLeave = () => {
+      if (pointerResetTimer) window.clearTimeout(pointerResetTimer);
+      setEyeOffset({ x: 0, y: 0 });
+    };
+
+    scheduleBlink();
+    scheduleGlance();
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', handlePointerLeave);
+
+    return () => {
+      if (blinkTimer) window.clearTimeout(blinkTimer);
+      if (blinkEndTimer) window.clearTimeout(blinkEndTimer);
+      if (glanceTimer) window.clearTimeout(glanceTimer);
+      if (glanceResetTimer) window.clearTimeout(glanceResetTimer);
+      if (pointerResetTimer) window.clearTimeout(pointerResetTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.documentElement.removeEventListener('pointerleave', handlePointerLeave);
+    };
+  }, [active, ref]);
+
+  return { eyeOffset, isBlinking };
+}
 
 /**
  * Colorful pixel-mosaic brand mark matching the top-right sidebar badge
@@ -42,20 +172,26 @@ export function PixelMosaicLogo({ className }: { className?: string }) {
 }
 
 /**
- * Clean rounded orange Axoz mascot with tilted white pill eyes
- * matching the exact original design.
+ * Clean rounded orange Zinok mascot with tilted white pill eyes
+ * and subtle, non-distracting idle blink + gentle pointer tracking on larger sizes.
  */
 export function AxozLogo({
   color = '#FF6700',
   size = 'sm',
   animated = false,
+  eyeTracking,
   className,
 }: {
   color?: string;
   size?: 'xs' | 'sm' | 'md' | 'hero';
   animated?: boolean;
+  eyeTracking?: boolean;
   className?: string;
 }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const shouldAnimateEyes = eyeTracking ?? (size === 'hero' || size === 'md');
+  const { eyeOffset, isBlinking } = useSubtleMascotEyes(hostRef, shouldAnimateEyes);
+
   const dimensions = {
     xs: 'h-5 w-5',
     sm: 'h-6 w-6',
@@ -63,37 +199,147 @@ export function AxozLogo({
     hero: 'h-[92px] w-[92px] sm:h-[104px] sm:w-[104px]',
   }[size];
 
-  const Wrapper = animated ? motion.div : 'div';
-  const motionProps = animated
-    ? {
-        initial: { y: 12, opacity: 0, rotate: -6 },
-        animate: { y: 0, opacity: 1, rotate: 0 },
-        transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as const },
-        whileHover: { y: -4, rotate: 2, transition: { duration: 0.2 } },
-      }
-    : {};
+  const svgContent = (
+    <svg viewBox="0 0 100 100" className="h-full w-full overflow-visible" aria-hidden="true">
+      <defs>
+        <radialGradient id={`axoz-mascot-grad-${color.replace('#', '')}`} cx="38%" cy="32%" r="72%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
+          <stop offset="55%" stopColor={color} stopOpacity="0" />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0.12" />
+        </radialGradient>
+      </defs>
+      <circle cx="50" cy="50" r="47" fill={color} />
+      <circle cx="50" cy="50" r="47" fill={`url(#axoz-mascot-grad-${color.replace('#', '')})`} />
+      <motion.g
+        initial={false}
+        animate={{ x: eyeOffset.x, y: eyeOffset.y }}
+        transition={{ type: 'spring', stiffness: 120, damping: 22, mass: 0.7 }}
+      >
+        <g transform="rotate(-18 52 38)">
+          <motion.rect
+            x="34"
+            width="12.5"
+            rx="6.25"
+            fill="#FFFFFF"
+            initial={false}
+            animate={{
+              y: isBlinking ? 34.8 : 23,
+              height: isBlinking ? 2.6 : 26,
+            }}
+            transition={{ duration: isBlinking ? 0.08 : 0.14, ease: 'easeOut' }}
+          />
+          <motion.rect
+            x="55"
+            width="12.5"
+            rx="6.25"
+            fill="#FFFFFF"
+            initial={false}
+            animate={{
+              y: isBlinking ? 33.4 : 22,
+              height: isBlinking ? 2.6 : 25,
+            }}
+            transition={{ duration: isBlinking ? 0.08 : 0.14, ease: 'easeOut' }}
+          />
+        </g>
+      </motion.g>
+    </svg>
+  );
+
+  if (animated) {
+    return (
+      <motion.div
+        ref={hostRef}
+        className={cn('relative inline-flex shrink-0 select-none items-center justify-center', dimensions, className)}
+        initial={{ y: 12, opacity: 0, rotate: -6 }}
+        animate={{ y: 0, opacity: 1, rotate: 0 }}
+        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] as const }}
+        whileHover={{ y: -4, rotate: 2, transition: { duration: 0.2 } }}
+      >
+        {svgContent}
+      </motion.div>
+    );
+  }
 
   return (
-    <Wrapper
+    <div
+      ref={hostRef}
       className={cn('relative inline-flex shrink-0 select-none items-center justify-center', dimensions, className)}
-      {...motionProps}
     >
-      <svg viewBox="0 0 100 100" className="h-full w-full overflow-visible" aria-hidden="true">
-        <defs>
-          <radialGradient id={`axoz-mascot-grad-${color.replace('#', '')}`} cx="38%" cy="32%" r="72%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
-            <stop offset="55%" stopColor={color} stopOpacity="0" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.12" />
-          </radialGradient>
-        </defs>
-        <circle cx="50" cy="50" r="47" fill={color} />
-        <circle cx="50" cy="50" r="47" fill={`url(#axoz-mascot-grad-${color.replace('#', '')})`} />
-        <g transform="rotate(-18 52 38)">
-          <rect x="34" y="23" width="12.5" height="26" rx="6.25" fill="#FFFFFF" />
-          <rect x="55" y="22" width="12.5" height="25" rx="6.25" fill="#FFFFFF" />
-        </g>
+      {svgContent}
+    </div>
+  );
+}
+
+/** Alias matching the Zinok brand name while preserving existing imports. */
+export const ZinokLogo = AxozLogo;
+
+/**
+ * Public/marketing-only wordmark placing a flat circular Zinok mascot
+ * in place of the lowercase "o" inside "Zinok".
+ * Keeps plain "Zinok" accessible label for screen readers and SEO.
+ */
+export function ZinokWordmark({
+  color = '#FF6700',
+  className,
+}: {
+  color?: string;
+  className?: string;
+}) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const { eyeOffset, isBlinking } = useSubtleMascotEyes(hostRef, true);
+
+  return (
+    <span
+      ref={hostRef}
+      dir="ltr"
+      aria-label="Zinok"
+      className={cn(
+        'inline-flex items-baseline font-display text-[20px] font-bold leading-none tracking-[-0.03em] text-[var(--ink-primary)] select-none',
+        className
+      )}
+    >
+      <span aria-hidden="true">Zin</span>
+      <svg
+        viewBox="0 0 100 100"
+        aria-hidden="true"
+        className="mx-[0.04em] h-[0.68em] w-[0.68em] shrink-0 translate-y-[0.03em] self-center"
+      >
+        <circle cx="50" cy="50" r="49" fill={color} />
+        <motion.g
+          initial={false}
+          animate={{ x: eyeOffset.x, y: eyeOffset.y }}
+          transition={{ type: 'spring', stiffness: 120, damping: 22, mass: 0.7 }}
+        >
+          <g transform="rotate(-18 52 44)">
+            <motion.rect
+              x="33"
+              width="13.5"
+              rx="6.75"
+              fill="#FFFFFF"
+              initial={false}
+              animate={{
+                y: isBlinking ? 41.5 : 29,
+                height: isBlinking ? 3 : 28,
+              }}
+              transition={{ duration: isBlinking ? 0.08 : 0.14, ease: 'easeOut' }}
+            />
+            <motion.rect
+              x="55"
+              width="13.5"
+              rx="6.75"
+              fill="#FFFFFF"
+              initial={false}
+              animate={{
+                y: isBlinking ? 40 : 28,
+                height: isBlinking ? 3 : 27,
+              }}
+              transition={{ duration: isBlinking ? 0.08 : 0.14, ease: 'easeOut' }}
+            />
+          </g>
+        </motion.g>
       </svg>
-    </Wrapper>
+      <span aria-hidden="true">k</span>
+    </span>
   );
 }
 
