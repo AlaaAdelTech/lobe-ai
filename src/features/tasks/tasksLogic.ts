@@ -97,10 +97,17 @@ export const DEFAULT_TASK_FILTERS: TaskFilterState = {
 
 export const DEFAULT_TASK_DISPLAY_OPTIONS: TaskDisplayOptions = {
   groupBy: 'status',
-  sortBy: 'newest',
+  sortBy: 'updated_at',
   showEmptyGroups: false,
   showCompleted: true,
   compactRows: false,
+  viewMode: 'list',
+  subGroupBy: 'none',
+  sortDirection: 'desc',
+  sortCompletedByRecency: true,
+  completedCanceledRange: 'all',
+  showArchived: false,
+  showSubTasks: false,
 };
 
 /**
@@ -226,14 +233,30 @@ export function toggleFilterValue<T extends string>(list: T[], value: T): T[] {
 export function filterWorkTasks(
   tasks: WorkTaskItem[],
   filters: TaskFilterState,
-  options: Pick<TaskDisplayOptions, 'showCompleted'> = { showCompleted: true },
+  options: Pick<TaskDisplayOptions, 'showCompleted' | 'completedCanceledRange'> = {
+    showCompleted: true,
+  },
   now: Date = new Date()
 ): WorkTaskItem[] {
   const query = filters.searchQuery.trim().toLowerCase();
   const todayStart = startOfDay(now);
 
   return tasks.filter((task) => {
-    if (!options.showCompleted && task.status === 'completed' && !filters.statuses.includes('completed')) {
+    const isTerminal = task.status === 'completed' || task.status === 'canceled';
+    const explicitRange = options.completedCanceledRange;
+    const statusExplicitlyFiltered = filters.statuses.includes(task.status);
+
+    if (explicitRange !== undefined && isTerminal && !statusExplicitlyFiltered) {
+      if (explicitRange === 'none') return false;
+      if (explicitRange !== 'all') {
+        const parsed = safeParseDate(task.createdAt);
+        if (!parsed) return false;
+        const diffDays = (todayStart.getTime() - startOfDay(parsed).getTime()) / (1000 * 60 * 60 * 24);
+        if (explicitRange === 'day' && diffDays > 1) return false;
+        if (explicitRange === 'week' && diffDays > 7) return false;
+        if (explicitRange === 'month' && diffDays > 30) return false;
+      }
+    } else if (!options.showCompleted && task.status === 'completed' && !filters.statuses.includes('completed')) {
       return false;
     }
 
@@ -296,32 +319,59 @@ function getPriorityWeight(priority: WorkTaskPriority): number {
 /**
  * Sorts tasks according to the active display option.
  */
-export function sortWorkTasks(tasks: WorkTaskItem[], sortBy: TaskDisplayOptions['sortBy']): WorkTaskItem[] {
+export function sortWorkTasks(
+  tasks: WorkTaskItem[],
+  sortBy: TaskDisplayOptions['sortBy'],
+  options?: Pick<TaskDisplayOptions, 'sortDirection' | 'sortCompletedByRecency'>
+): WorkTaskItem[] {
+  const direction = options?.sortDirection ?? (sortBy === 'oldest' ? 'asc' : 'desc');
+  const multiplier = direction === 'asc' ? 1 : -1;
+  const completedByRecency = options?.sortCompletedByRecency ?? false;
   const copy = [...tasks];
+
   copy.sort((a, b) => {
+    if (completedByRecency) {
+      const aDone = a.status === 'completed' || a.status === 'canceled';
+      const bDone = b.status === 'completed' || b.status === 'canceled';
+      if (aDone && bDone) {
+        return b.createdAt.localeCompare(a.createdAt);
+      }
+    }
+
     if (sortBy === 'priority') {
-      const diff = getPriorityWeight(b.priority) - getPriorityWeight(a.priority);
+      const diff = (getPriorityWeight(a.priority) - getPriorityWeight(b.priority)) * multiplier;
       if (diff !== 0) return diff;
       return b.createdAt.localeCompare(a.createdAt);
     }
+
+    if (sortBy === 'title') {
+      return a.title.localeCompare(b.title) * multiplier;
+    }
+
     if (sortBy === 'oldest') {
       return a.createdAt.localeCompare(b.createdAt);
     }
-    return b.createdAt.localeCompare(a.createdAt);
+
+    if (sortBy === 'newest') {
+      return b.createdAt.localeCompare(a.createdAt);
+    }
+
+    return a.createdAt.localeCompare(b.createdAt) * multiplier;
   });
   return copy;
 }
 
 /**
- * Groups tasks by status or priority for collapsible section rendering.
+ * Groups tasks by status, priority, agent, or flat list for collapsible rendering or board columns.
  */
 export function groupWorkTasks(
   tasks: WorkTaskItem[],
   groupBy: TaskDisplayOptions['groupBy'],
   sortBy: TaskDisplayOptions['sortBy'],
-  showEmptyGroups: boolean
+  showEmptyGroups: boolean,
+  options?: Pick<TaskDisplayOptions, 'sortDirection' | 'sortCompletedByRecency'>
 ): Array<{ groupKey: string; items: WorkTaskItem[] }> {
-  const sorted = sortWorkTasks(tasks, sortBy);
+  const sorted = sortWorkTasks(tasks, sortBy, options);
 
   if (groupBy === 'none') {
     return sorted.length > 0 ? [{ groupKey: 'all', items: sorted }] : [];
@@ -333,6 +383,18 @@ export function groupWorkTasks(
       .map((priority) => ({
         groupKey: priority,
         items: sorted.filter((task) => task.priority === priority),
+      }))
+      .filter((group) => showEmptyGroups || group.items.length > 0);
+  }
+
+  if (groupBy === 'agent') {
+    const keys = Array.from(
+      new Set(sorted.map((task) => task.agentId ?? '__unassigned__'))
+    );
+    return keys
+      .map((agentKey) => ({
+        groupKey: agentKey,
+        items: sorted.filter((task) => (task.agentId ?? '__unassigned__') === agentKey),
       }))
       .filter((group) => showEmptyGroups || group.items.length > 0);
   }

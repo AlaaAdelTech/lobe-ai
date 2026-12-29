@@ -2,13 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Boxes,
-  CalendarClock,
   Check,
   Copy,
-  FileText,
   LayoutGrid,
-  Library,
-  ListTodo,
   Menu,
   MoreHorizontal,
   PanelLeft,
@@ -16,9 +12,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveEffectiveLocale } from '../features/onboarding/onboardingLogic';
@@ -28,26 +22,26 @@ import { cn } from '../utils/cn';
 import {
   buildAgentGreeting,
   filterAgentTopics,
-  searchAgentRecords,
+  normalizeKnowledgeConfig,
+  resolveAgentWorkspaceKbItems,
+  type AgentWorkspaceKbItem,
 } from '../features/agents/agentsLogic';
 import { AgentSidebar } from '../features/agents/components/AgentSidebar';
 import { AgentWorkspacePanel } from '../features/agents/components/AgentWorkspacePanel';
+import {
+  AgentWorkspaceDock,
+  type AgentWorkspaceDockTab,
+} from '../features/agents/components/AgentWorkspaceDock';
 import { AgentComposer } from '../features/agents/components/AgentComposer';
 import { AgentSettingsView } from '../features/agents/components/AgentSettingsView';
+import { AgentSearchModal } from '../features/agents/components/AgentSearchModal';
+import { AgentTasksGoalsView } from '../features/agents/components/AgentTasksGoalsView';
+import { AgentScheduledView } from '../features/agents/components/AgentScheduledView';
 import type {
   AgentEnvironmentId,
   AgentExecutionMode,
-  AgentSearchScope,
   AgentWorkspaceSection,
 } from '../features/agents/types';
-
-const SEARCH_SCOPES: Array<{ id: AgentSearchScope; ar: string; en: string }> = [
-  { id: 'all', ar: 'الكل', en: 'All' },
-  { id: 'topic', ar: 'المواضيع', en: 'Topic' },
-  { id: 'message', ar: 'الرسائل', en: 'Message' },
-  { id: 'task', ar: 'المهام', en: 'Task' },
-  { id: 'goal', ar: 'الأهداف', en: 'Goal' },
-];
 
 export function AgentView() {
   const {
@@ -64,6 +58,8 @@ export function AgentView() {
     preferredLanguage,
     tasks,
     workTasks,
+    taskLabels,
+    folders,
     goals,
     scheduledTasks,
     skills,
@@ -83,10 +79,22 @@ export function AgentView() {
     sendMessage,
     regenerateLastReply,
     toggleSkill,
+    addWorkTask,
+    updateWorkTaskStatus,
+    deleteWorkTask,
+    addTaskLabel,
+    addGoal,
+    deleteGoal,
+    addScheduledTask,
+    toggleScheduledTask,
+    deleteScheduledTask,
     setModal,
     openHelpCenter,
     showToast,
     updateAgent,
+    createKnowledgeBase,
+    createLibraryDoc,
+    deleteLibraryDoc,
   } = useWorkspaceStore();
 
   const locale = resolveEffectiveLocale(
@@ -107,19 +115,17 @@ export function AgentView() {
   const [workspaceOpen, setWorkspaceOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<AgentSearchScope>('all');
-  const [kbDrawerOpen, setKbDrawerOpen] = useState(false);
+  const [workspaceDockTab, setWorkspaceDockTab] = useState<AgentWorkspaceDockTab | null>(null);
   const [topicMenuOpen, setTopicMenuOpen] = useState(false);
   const [renamingTopic, setRenamingTopic] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [environment, setEnvironment] = useState<AgentEnvironmentId>('auto');
   const [executionMode, setExecutionMode] = useState<AgentExecutionMode>('manual');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [composerFocusKey, setComposerFocusKey] = useState(0);
 
   const topicMenuRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSection((prev) => (prev === 'settings' ? 'settings' : 'chat'));
@@ -145,63 +151,59 @@ export function AgentView() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [topicMenuOpen]);
 
-  useEffect(() => {
-    if (!searchOpen) return;
-    const t = window.setTimeout(() => searchInputRef.current?.focus(), 20);
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setSearchOpen(false);
-    }
-    document.addEventListener('keydown', onKey);
-    return () => {
-      window.clearTimeout(t);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [searchOpen]);
-
   const greeting = buildAgentGreeting(activeAgent, isAr ? 'ar' : 'en');
   const enabledSkillsCount = skills.filter((s) => s.enabled).length;
-
-  const searchResults = useMemo(
-    () =>
-      searchAgentRecords({
-        agentId: activeAgent.id,
-        conversations,
-        tasks,
-        workTasks,
-        goals,
-        query: searchQuery,
-        scope: searchScope,
-      }),
-    [activeAgent.id, conversations, tasks, workTasks, goals, searchQuery, searchScope]
+  const agentKbItems = useMemo(
+    () => resolveAgentWorkspaceKbItems(activeAgent, libraryDocs),
+    [activeAgent, libraryDocs]
   );
 
-  const agentTasks = useMemo(
-    () => [
-      ...tasks.filter((t) => t.agentId === activeAgent.id && t.kind === 'task'),
-      ...workTasks
-        .filter((wt) => wt.agentId === activeAgent.id)
-        .map((wt) => ({
-          id: wt.id,
-          title: wt.title,
-          description: wt.instruction,
-          status: wt.status,
-        })),
-    ],
-    [tasks, workTasks, activeAgent.id]
-  );
+  const handleCreateKbDocument = (title: string) => {
+    const config = normalizeKnowledgeConfig(activeAgent);
+    let targetKbId = config.attachedKbIds.find((id) =>
+      knowledgeBases.some((kb) => kb.id === id)
+    );
+    if (!targetKbId) {
+      targetKbId = createKnowledgeBase({
+        name: isAr ? `قاعدة معرفة ${activeAgent.name}` : `${activeAgent.name} knowledge base`,
+        description: isAr
+          ? `مستندات الوكيل ${activeAgent.name}`
+          : `Documents scoped to ${activeAgent.name}`,
+        coverPresetId: 'sand',
+        customCoverUrl: null,
+      });
+      updateAgent(activeAgent.id, {
+        knowledgeConfig: {
+          ...config,
+          attachedKbIds: [...config.attachedKbIds, targetKbId],
+          disabledKbIds: config.disabledKbIds.filter((id) => id !== targetKbId),
+        },
+      });
+    }
+    createLibraryDoc({
+      kbId: targetKbId,
+      title,
+      locale: isAr ? 'ar' : 'en',
+    });
+    showToast(isAr ? `تم إنشاء "${title}"` : `Created "${title}"`);
+  };
 
-  const agentGoals = useMemo(
-    () =>
-      goals.filter(
-        (g) => g.mainAgentId === activeAgent.id || g.executorAgentId === activeAgent.id
-      ),
-    [goals, activeAgent.id]
-  );
+  const handleDeleteKbItem = (item: AgentWorkspaceKbItem) => {
+    if (item.kind === 'doc') {
+      deleteLibraryDoc(item.id);
+    } else {
+      const config = normalizeKnowledgeConfig(activeAgent);
+      updateAgent(activeAgent.id, {
+        knowledgeConfig: {
+          ...config,
+          files: config.files.filter((f) => f.id !== item.id),
+        },
+      });
+    }
+    showToast(isAr ? `تم حذف "${item.title}"` : `Deleted "${item.title}"`);
+  };
 
-  const agentScheduled = useMemo(
-    () => scheduledTasks.filter((s) => s.agentId === activeAgent.id),
-    [scheduledTasks, activeAgent.id]
-  );
+  const isDockOpen = section === 'chat' && workspaceOpen && workspaceDockTab !== null;
 
   const handleCopy = (id: string, content: string) => {
     navigator.clipboard?.writeText(content).catch(() => {});
@@ -216,6 +218,15 @@ export function AgentView() {
       renameConversation(activeTopic.id, trimmed);
     }
     setRenamingTopic(false);
+  };
+
+  const handleStartNewTopic = () => {
+    startAgentNewTopic();
+    setSection('chat');
+    setMobileSidebarOpen(false);
+    setTopicMenuOpen(false);
+    setRenamingTopic(false);
+    setComposerFocusKey((n) => n + 1);
   };
 
   const PanelToggleIcon = isAr ? PanelLeft : PanelRight;
@@ -244,11 +255,7 @@ export function AgentView() {
         setMobileSidebarOpen(false);
       }}
       onAddAgent={() => setModal('addAgent', true)}
-      onStartNewTopic={() => {
-        startAgentNewTopic();
-        setSection('chat');
-        setMobileSidebarOpen(false);
-      }}
+      onStartNewTopic={handleStartNewTopic}
       onSelectTopic={(topicId) => {
         openAgentTopic(topicId);
         setSection('chat');
@@ -328,8 +335,14 @@ export function AgentView() {
 
       {/* Main Agent Workspace Shell */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface-canvas)]">
-        {/* Top Bar */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 px-4 sm:px-5">
+        {/* Top Bar (hidden on tasks/scheduled because those views render their own headers) */}
+        {section !== 'tasks' && section !== 'scheduled' && (
+        <header
+          className={cn(
+            'flex h-[52px] shrink-0 items-center justify-between gap-3 px-4 sm:px-5',
+            isDockOpen && 'border-b border-[var(--border-hairline)]'
+          )}
+        >
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -389,10 +402,7 @@ export function AgentView() {
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={() => {
-                          startAgentNewTopic();
-                          setTopicMenuOpen(false);
-                        }}
+                        onClick={handleStartNewTopic}
                         className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-start text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]"
                       >
                         <Plus className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
@@ -446,7 +456,7 @@ export function AgentView() {
               <LayoutGrid className="h-[16px] w-[16px]" strokeWidth={1.75} />
             </button>
 
-            {section === 'chat' && (
+            {section === 'chat' && !isDockOpen && (
               <button
                 type="button"
                 onClick={() => setWorkspaceOpen((open) => !open)}
@@ -465,6 +475,7 @@ export function AgentView() {
             )}
           </div>
         </header>
+        )}
 
         {/* Body */}
         {section === 'chat' ? (
@@ -605,138 +616,62 @@ export function AgentView() {
                   onChangeMode={setExecutionMode}
                   onOpenSettings={() => setSection('settings')}
                   onSend={sendMessage}
+                  focusKey={composerFocusKey}
                 />
               </div>
             </div>
 
-            {/* End-Side Floating Workspace Card */}
-            {workspaceOpen && (
+            {/* End-Side Floating Workspace Card (when docked tabs are closed) */}
+            {workspaceOpen && !isDockOpen && (
               <AgentWorkspacePanel
                 isAr={isAr}
                 activeTopic={activeTopic}
                 activeSkillsCount={enabledSkillsCount}
-                knowledgeBaseCount={knowledgeBases.length}
+                knowledgeBaseCount={agentKbItems.length}
                 onOpenSkills={() => setSection('skills')}
-                onOpenKnowledgeBase={() => setKbDrawerOpen(true)}
+                onOpenKnowledgeBase={() => {
+                  setWorkspaceOpen(true);
+                  setWorkspaceDockTab('knowledge');
+                }}
                 className="hidden xl:block"
               />
             )}
           </div>
         ) : section === 'tasks' ? (
-          <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10">
-            <div className="mx-auto max-w-[760px] space-y-6">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-[18px] font-semibold">
-                    {isAr ? `مهام وأهداف ${activeAgent.name}` : `${activeAgent.name} tasks & goals`}
-                  </h2>
-                  <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
-                    {isAr
-                      ? 'المهام والأهداف المسندة إلى هذا الوكيل.'
-                      : 'Tasks and goals currently assigned to this agent.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('tasks')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--surface-active)] px-3 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]"
-                >
-                  <ListTodo className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'فتح مركز المهام' : 'Open tasks hub'}</span>
-                </button>
-              </div>
-
-              {agentTasks.length === 0 && agentGoals.length === 0 ? (
-                <div className="rounded-[16px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-12 text-center">
-                  <ListTodo className="mx-auto mb-2.5 h-7 w-7 text-[var(--ink-muted)]" strokeWidth={1.5} />
-                  <p className="text-[13.5px] font-medium text-[var(--ink-primary)]">
-                    {isAr ? 'لا توجد مهام أو أهداف لهذا الوكيل بعد' : 'No tasks or goals assigned yet'}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {agentTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-4 py-3"
-                    >
-                      <div className="font-medium text-[13.5px] text-[var(--ink-primary)]">
-                        {task.title}
-                      </div>
-                      {task.description && (
-                        <p className="mt-1 text-[12.5px] text-[var(--ink-muted)]">
-                          {task.description}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                  {agentGoals.map((goal) => (
-                    <div
-                      key={goal.id}
-                      className="rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-4 py-3"
-                    >
-                      <div className="font-medium text-[13.5px] text-[var(--ink-primary)]">
-                        {goal.title}
-                      </div>
-                      <p className="mt-1 text-[12.5px] text-[var(--ink-muted)]">
-                        {goal.context}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <AgentTasksGoalsView
+            agent={activeAgent}
+            agents={agents}
+            folders={folders}
+            workTasks={workTasks}
+            taskLabels={taskLabels}
+            goals={goals}
+            isAr={isAr}
+            onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+            onOpenTasksHub={() => setActiveView('tasks')}
+            onAddWorkTask={addWorkTask}
+            onUpdateWorkTaskStatus={updateWorkTaskStatus}
+            onDeleteWorkTask={deleteWorkTask}
+            onAddTaskLabel={addTaskLabel}
+            onAddGoal={addGoal}
+            onDeleteGoal={deleteGoal}
+            onNotify={showToast}
+          />
         ) : section === 'scheduled' ? (
-          <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10">
-            <div className="mx-auto max-w-[760px] space-y-6">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-[18px] font-semibold">
-                    {isAr ? `المهام المجدولة — ${activeAgent.name}` : `Scheduled — ${activeAgent.name}`}
-                  </h2>
-                  <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
-                    {isAr
-                      ? 'المهام الدورية والآلية التي يشغّلها هذا الوكيل.'
-                      : 'Recurring and automated tasks run by this agent.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('tasks')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--surface-active)] px-3 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]"
-                >
-                  <CalendarClock className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'إدارة الجدولة' : 'Manage schedule'}</span>
-                </button>
-              </div>
-
-              {agentScheduled.length === 0 ? (
-                <div className="rounded-[16px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-12 text-center">
-                  <CalendarClock className="mx-auto mb-2.5 h-7 w-7 text-[var(--ink-muted)]" strokeWidth={1.5} />
-                  <p className="text-[13.5px] font-medium text-[var(--ink-primary)]">
-                    {isAr ? 'لا توجد مهام مجدولة لهذا الوكيل' : 'No scheduled tasks for this agent'}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {agentScheduled.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-[14px] border border-[var(--border-hairline)] bg-[var(--surface-card)] px-4 py-3"
-                    >
-                      <div className="font-medium text-[13.5px] text-[var(--ink-primary)]">
-                        {item.title}
-                      </div>
-                      <p className="mt-1 text-[12.5px] text-[var(--ink-muted)]">
-                        {item.instruction}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <AgentScheduledView
+            agent={activeAgent}
+            agents={agents}
+            folders={folders}
+            scheduledTasks={scheduledTasks}
+            taskLabels={taskLabels}
+            isAr={isAr}
+            onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+            onOpenTasksHub={() => setActiveView('tasks')}
+            onAddLabel={addTaskLabel}
+            onCreateScheduledTask={addScheduledTask}
+            onToggleScheduledTask={toggleScheduledTask}
+            onDeleteScheduledTask={deleteScheduledTask}
+            onNotify={showToast}
+          />
         ) : section === 'skills' ? (
           <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10">
             <div className="mx-auto max-w-[760px] space-y-6">
@@ -809,195 +744,58 @@ export function AgentView() {
         ) : null}
       </div>
 
-      {/* Agent-Scoped Search Modal */}
-      <AnimatePresence>
-        {searchOpen && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-4 pt-[12vh] backdrop-blur-[1px]">
-            <motion.div
-              role="dialog"
-              aria-label={isAr ? `بحث في ${activeAgent.name}` : `Search ${activeAgent.name}`}
-              initial={{ opacity: 0, y: 10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.98 }}
-              transition={{ duration: 0.14 }}
-              className="popover-surface w-full max-w-[540px] overflow-hidden rounded-[18px]"
-            >
-              <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] px-4 py-3">
-                <Search className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? `ابحث داخل مواضيع ومهام ${activeAgent.name}...`
-                      : `Search ${activeAgent.name} topics, messages, and tasks...`
-                  }
-                  className="w-full bg-transparent text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSearchOpen(false)}
-                  aria-label={isAr ? 'إغلاق البحث' : 'Close search'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+      {/* Full-Height Docked Workspace Panel (Knowledge base / Skills tabs) */}
+      {isDockOpen && workspaceDockTab && (
+        <AgentWorkspaceDock
+          isAr={isAr}
+          activeTab={workspaceDockTab}
+          items={agentKbItems}
+          skills={skills}
+          onSelectTab={setWorkspaceDockTab}
+          onCloseDock={() => setWorkspaceDockTab(null)}
+          onCollapsePanel={() => {
+            setWorkspaceDockTab(null);
+            setWorkspaceOpen(false);
+          }}
+          onCreateDocument={handleCreateKbDocument}
+          onDeleteItem={handleDeleteKbItem}
+          onOpenLibrary={() => setActiveView('library')}
+          onToggleSkill={(skillId) => {
+            const target = skills.find((s) => s.id === skillId);
+            toggleSkill(skillId);
+            if (target) {
+              showToast(
+                isAr
+                  ? target.enabled
+                    ? `تم إيقاف ${target.name}`
+                    : `تم تفعيل ${target.name}`
+                  : target.enabled
+                    ? `Disabled ${target.name}`
+                    : `Enabled ${target.name}`
+              );
+            }
+          }}
+          onOpenAllSkills={() => setSection('skills')}
+        />
+      )}
 
-              <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-hairline)] px-3 py-2">
-                {SEARCH_SCOPES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSearchScope(item.id)}
-                    className={cn(
-                      'rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors',
-                      searchScope === item.id
-                        ? 'bg-[var(--surface-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]'
-                    )}
-                  >
-                    {isAr ? item.ar : item.en}
-                  </button>
-                ))}
-              </div>
-
-              <div className="max-h-[320px] overflow-y-auto p-2">
-                {searchResults.length === 0 ? (
-                  <div className="px-4 py-10 text-center text-[13px] text-[var(--ink-muted)]">
-                    {isAr ? 'لا توجد نتائج مطابقة' : 'No matching results'}
-                  </div>
-                ) : (
-                  searchResults.map((res) => (
-                    <button
-                      key={res.id}
-                      type="button"
-                      onClick={() => {
-                        if (res.kind === 'topic' || res.kind === 'message') {
-                          openAgentTopic(res.targetId);
-                          setSection('chat');
-                        } else {
-                          setSection('tasks');
-                        }
-                        setSearchOpen(false);
-                      }}
-                      className="flex w-full items-start gap-3 rounded-[10px] px-3 py-2.5 text-start transition-colors hover:bg-[var(--surface-hover)]"
-                    >
-                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
-                          {res.title}
-                        </div>
-                        {res.snippet && (
-                          <div className="mt-0.5 truncate text-[12px] text-[var(--ink-muted)]">
-                            {res.snippet}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  ))
-                )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Workspace Knowledge Base Slide-Over Drawer */}
-      <AnimatePresence>
-        {kbDrawerOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/20 backdrop-blur-[1px]">
-            <div className="flex-1" onClick={() => setKbDrawerOpen(false)} />
-            <motion.aside
-              role="dialog"
-              aria-label={isAr ? 'قاعدة معرفة الوكيل' : 'Agent knowledge base'}
-              initial={{ x: isAr ? '-100%' : '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: isAr ? '-100%' : '100%' }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="flex h-full w-full max-w-[340px] flex-col border-s border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-2xl"
-            >
-              <div className="flex h-[52px] items-center justify-between border-b border-[var(--border-hairline)] px-4">
-                <div className="flex items-center gap-2 font-display text-[14px] font-semibold">
-                  <Library className="h-4 w-4 text-[var(--ink-muted)]" />
-                  <span>{isAr ? 'قاعدة المعرفة' : 'Knowledge base'}</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setKbDrawerOpen(false);
-                      setActiveView('library');
-                    }}
-                    aria-label={isAr ? 'إضافة مستند في المكتبة' : 'Add document in Library'}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setKbDrawerOpen(false)}
-                    aria-label={isAr ? 'إغلاق اللوحة' : 'Close panel'}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-hover)]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4">
-                {knowledgeBases.length === 0 ? (
-                  <div className="py-16 text-center">
-                    <Library className="mx-auto mb-3 h-8 w-8 text-[var(--ink-muted)]" strokeWidth={1.4} />
-                    <p className="text-[13.5px] font-medium text-[var(--ink-primary)]">
-                      {isAr ? 'لا توجد مستندات بعد' : 'No documents yet'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKbDrawerOpen(false);
-                        setActiveView('library');
-                      }}
-                      className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FF6700] px-3 text-[12.5px] font-medium text-white hover:bg-[#e85d00]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'إضافة من المكتبة' : 'Add from Library'}</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {knowledgeBases.map((kb) => (
-                      <button
-                        key={kb.id}
-                        type="button"
-                        onClick={() => {
-                          setKbDrawerOpen(false);
-                          setActiveView('library');
-                        }}
-                        className="flex w-full items-start gap-2.5 rounded-[12px] border border-[var(--border-hairline)] p-3 text-start transition-colors hover:bg-[var(--surface-hover)]"
-                      >
-                        <Library className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                        <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
-                            {kb.name}
-                          </div>
-                          {kb.description && (
-                            <p className="mt-0.5 truncate text-[12px] text-[var(--ink-muted)]">
-                              {kb.description}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.aside>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* Agent-Scoped Search Panel */}
+      <AgentSearchModal
+        open={searchOpen}
+        agent={activeAgent}
+        conversations={conversations}
+        tasks={tasks}
+        workTasks={workTasks}
+        goals={goals}
+        isAr={isAr}
+        onClose={() => setSearchOpen(false)}
+        onSelectTopic={(topicId) => {
+          openAgentTopic(topicId);
+          setSection('chat');
+        }}
+        onStartNewTopic={handleStartNewTopic}
+        onSelectSection={(nextSection) => setSection(nextSection)}
+      />
     </div>
   );
 }

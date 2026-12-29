@@ -226,3 +226,44 @@ test('normalizeTasksModuleState safely recovers missing or malformed persisted s
   assert.equal(recovered.nextTaskNumber, 1);
   assert.equal(recovered.taskDisplayOptions.groupBy, 'status');
 });
+
+test('view options support agent grouping, title/direction sorting, and completedCanceledRange', () => {
+  const byAgent = groupWorkTasks(SAMPLE_TASKS, 'agent', 'title', false, {
+    sortDirection: 'asc',
+  });
+  assert.equal(byAgent.length, 2);
+  assert.deepEqual(
+    byAgent.map((g) => g.groupKey),
+    ['axoz', '__unassigned__']
+  );
+  assert.deepEqual(
+    byAgent[0].items.map((t) => t.key),
+    ['T-3', 'T-1']
+  );
+
+  const baseFilters = {
+    searchQuery: '',
+    statuses: [],
+    priorities: [],
+    agentIds: [],
+    assigneeIds: [],
+    creatorIds: [],
+    projectIds: [],
+    labels: [],
+    datePreset: 'all' as const,
+  };
+  const now = new Date('2026-12-29T12:00:00.000Z');
+  assert.equal(
+    filterWorkTasks(SAMPLE_TASKS, baseFilters, { showCompleted: true, completedCanceledRange: 'none' }, now).length,
+    2
+  );
+  assert.equal(
+    filterWorkTasks(SAMPLE_TASKS, baseFilters, { showCompleted: true, completedCanceledRange: 'week' }, now).length,
+    2
+  );
+  assert.equal(
+    filterWorkTasks(SAMPLE_TASKS, baseFilters, { showCompleted: true, completedCanceledRange: 'month' }, now).length,
+    3
+  );
+});
+

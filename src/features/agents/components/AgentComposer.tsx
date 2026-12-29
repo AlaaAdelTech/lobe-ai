@@ -58,6 +58,7 @@ interface AgentComposerProps {
   onChangeMode: (mode: AgentExecutionMode) => void;
   onOpenSettings: () => void;
   onSend: (customPrompt?: string) => void;
+  focusKey?: number;
 }
 
 type OpenMenu = 'attach' | 'model' | 'env' | 'mode' | null;
@@ -90,6 +91,7 @@ export function AgentComposer({
   onChangeMode,
   onOpenSettings,
   onSend,
+  focusKey = 0,
 }: AgentComposerProps) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [goalMode, setGoalMode] = useState(false);
@@ -115,6 +117,14 @@ export function AgentComposer({
     el.style.height = 'auto';
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 64), 200)}px`;
   }, [draft]);
+
+  useEffect(() => {
+    if (!focusKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusKey]);
 
   useEffect(() => {
     if (!openMenu) return;

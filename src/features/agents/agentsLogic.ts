@@ -6,12 +6,15 @@ import type {
   TaskItem,
 } from '../../types/workspace';
 import type { GoalItem, WorkTaskItem } from '../tasks/types';
+import type { LibraryDoc } from '../library/types';
 import type {
   AgentEnvironmentId,
   AgentExecutionMode,
   AgentMentionMatch,
   AgentSearchResult,
   AgentSearchScope,
+  AgentSearchSortOrder,
+  AgentSearchTimeRange,
 } from './types';
 
 /**
@@ -154,8 +157,42 @@ export function getExecutionModeLabel(
   return labels[mode][locale];
 }
 
+export const AGENT_SEARCH_SCOPES: readonly AgentSearchScope[] = [
+  'all',
+  'topic',
+  'message',
+  'task',
+  'goal',
+];
+
+/** Cycles through the Agent Search filter tabs on Tab key press. */
+export function cycleAgentSearchScope(current: AgentSearchScope): AgentSearchScope {
+  const idx = AGENT_SEARCH_SCOPES.indexOf(current);
+  if (idx < 0 || idx === AGENT_SEARCH_SCOPES.length - 1) {
+    return AGENT_SEARCH_SCOPES[0];
+  }
+  return AGENT_SEARCH_SCOPES[idx + 1];
+}
+
+function isSearchTimestampInRange(
+  value: string | undefined,
+  range: AgentSearchTimeRange,
+  nowMs: number
+): boolean {
+  if (range === 'all' || !value) return true;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return true;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const diff = nowMs - ms;
+  if (range === 'today') return diff <= dayMs;
+  if (range === '7d') return diff <= 7 * dayMs;
+  if (range === '30d') return diff <= 30 * dayMs;
+  return true;
+}
+
 /**
- * Searches topics, messages, tasks, and goals belonging strictly to the specified agent.
+ * Searches topics, messages, tasks, and goals belonging to the specified agent
+ * (or across the whole workspace when `scopedToAgent` is false).
  */
 export function searchAgentRecords(params: {
   agentId: string;
@@ -165,15 +202,34 @@ export function searchAgentRecords(params: {
   goals: readonly GoalItem[];
   query: string;
   scope: AgentSearchScope;
+  scopedToAgent?: boolean;
+  timeRange?: AgentSearchTimeRange;
+  sortOrder?: AgentSearchSortOrder;
+  nowMs?: number;
 }): AgentSearchResult[] {
-  const { agentId, conversations, tasks, workTasks, goals, query, scope } = params;
+  const {
+    agentId,
+    conversations,
+    tasks,
+    workTasks,
+    goals,
+    query,
+    scope,
+    scopedToAgent = true,
+    timeRange = 'all',
+    sortOrder = 'newest',
+    nowMs = Date.now(),
+  } = params;
   const q = query.trim().toLowerCase();
   const results: AgentSearchResult[] = [];
 
-  const agentConvs = filterAgentTopics(conversations, agentId);
+  const targetConvs = scopedToAgent
+    ? filterAgentTopics(conversations, agentId)
+    : conversations;
 
   if (scope === 'all' || scope === 'topic') {
-    for (const conv of agentConvs) {
+    for (const conv of targetConvs) {
+      if (!isSearchTimestampInRange(conv.updatedAt, timeRange, nowMs)) continue;
       if (!q || conv.title.toLowerCase().includes(q)) {
         const lastMsg = conv.messages[conv.messages.length - 1];
         results.push({
@@ -189,8 +245,9 @@ export function searchAgentRecords(params: {
   }
 
   if (scope === 'all' || scope === 'message') {
-    for (const conv of agentConvs) {
+    for (const conv of targetConvs) {
       for (const msg of conv.messages) {
+        if (!isSearchTimestampInRange(msg.timestamp, timeRange, nowMs)) continue;
         if (q && msg.content.toLowerCase().includes(q)) {
           results.push({
             id: `msg-${msg.id}`,
@@ -207,7 +264,9 @@ export function searchAgentRecords(params: {
 
   if (scope === 'all' || scope === 'task') {
     for (const task of tasks) {
-      if (task.agentId !== agentId || task.kind !== 'task') continue;
+      if (task.kind !== 'task') continue;
+      if (scopedToAgent && task.agentId !== agentId) continue;
+      if (!isSearchTimestampInRange(task.dueDate, timeRange, nowMs)) continue;
       if (
         !q ||
         task.title.toLowerCase().includes(q) ||
@@ -224,7 +283,8 @@ export function searchAgentRecords(params: {
       }
     }
     for (const wt of workTasks) {
-      if (wt.agentId !== agentId) continue;
+      if (scopedToAgent && wt.agentId !== agentId) continue;
+      if (!isSearchTimestampInRange(wt.createdAt, timeRange, nowMs)) continue;
       if (
         !q ||
         wt.title.toLowerCase().includes(q) ||
@@ -244,7 +304,14 @@ export function searchAgentRecords(params: {
 
   if (scope === 'all' || scope === 'goal') {
     for (const goal of goals) {
-      if (goal.mainAgentId !== agentId && goal.executorAgentId !== agentId) continue;
+      if (
+        scopedToAgent &&
+        goal.mainAgentId !== agentId &&
+        goal.executorAgentId !== agentId
+      ) {
+        continue;
+      }
+      if (!isSearchTimestampInRange(goal.createdAt, timeRange, nowMs)) continue;
       if (
         !q ||
         goal.title.toLowerCase().includes(q) ||
@@ -261,6 +328,15 @@ export function searchAgentRecords(params: {
       }
     }
   }
+
+  results.sort((a, b) => {
+    const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+    const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+    const safeA = Number.isFinite(ta) ? ta : 0;
+    const safeB = Number.isFinite(tb) ? tb : 0;
+    if (safeA === safeB) return 0;
+    return sortOrder === 'newest' ? safeB - safeA : safeA - safeB;
+  });
 
   return results;
 }
@@ -1409,3 +1485,1031 @@ export function countEnabledAgentTools(
   const normalized = normalizeToolsConfig(config);
   return BUILTIN_AGENT_TOOLS.length - normalized.disabledToolIds.length;
 }
+
+export type AgentCredentialIconKey =
+  | 'github'
+  | 'cloud'
+  | 'mail'
+  | 'database'
+  | 'message'
+  | 'globe';
+
+export interface AgentCredentialCatalogItem {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  descEn: string;
+  descAr: string;
+  scopeEn: string;
+  scopeAr: string;
+  sourceType: 'oauth' | 'workspace' | 'connector';
+  lastUsedEn: string;
+  lastUsedAr: string;
+  iconKey: AgentCredentialIconKey;
+  tintBg: string;
+  tintColor: string;
+}
+
+/**
+ * Workspace-managed credentials exposed to agents.
+ * All credentials default to enabled (opt-out model); disabling one prevents
+ * the agent from seeing or loading that credential during execution.
+ * No secret values or raw API keys are ever stored or rendered in client UI.
+ */
+export const WORKSPACE_AGENT_CREDENTIALS: readonly AgentCredentialCatalogItem[] = [
+  {
+    id: 'google-workspace',
+    nameEn: 'Google Workspace',
+    nameAr: 'Google Workspace',
+    descEn: 'Access Drive files, Calendar schedules, and Docs drafts scoped to your workspace.',
+    descAr: 'الوصول إلى ملفات Drive والتقويم ومستندات Docs المرتبطة بمساحة عملك.',
+    scopeEn: 'OAuth 2.0 · Drive, Calendar',
+    scopeAr: 'OAuth 2.0 · Drive، التقويم',
+    sourceType: 'oauth',
+    lastUsedEn: 'Used 12m ago',
+    lastUsedAr: 'استُخدم قبل 12 د',
+    iconKey: 'mail',
+    tintBg: 'bg-blue-50 dark:bg-blue-950/40',
+    tintColor: 'text-blue-600 dark:text-blue-400',
+  },
+  {
+    id: 'github-app',
+    nameEn: 'GitHub Repositories',
+    nameAr: 'مستودعات GitHub',
+    descEn: 'Read repository structure, issues, and pull request diffs via your connected account.',
+    descAr: 'قراءة بنية المستودعات والمهام وطلبات الدمج عبر حسابك المرتبط.',
+    scopeEn: 'OAuth 2.0 · repo:read',
+    scopeAr: 'OAuth 2.0 · قراءة المستودعات',
+    sourceType: 'oauth',
+    lastUsedEn: 'Used 1h ago',
+    lastUsedAr: 'استُخدم قبل ساعة',
+    iconKey: 'github',
+    tintBg: 'bg-stone-100 dark:bg-stone-800/70',
+    tintColor: 'text-stone-700 dark:text-stone-200',
+  },
+  {
+    id: 'cloud-storage',
+    nameEn: 'External Storage Channels',
+    nameAr: 'قنوات التخزين السحابي',
+    descEn: 'Allows the agent to browse and attach files from connected S3, R2, or Dropbox channels.',
+    descAr: 'يسمح للوكيل بتصفح الملفات وإرفاقها من قنوات S3 أو R2 أو Dropbox المرتبطة.',
+    scopeEn: 'Workspace · Read & Write',
+    scopeAr: 'مساحة العمل · قراءة وكتابة',
+    sourceType: 'workspace',
+    lastUsedEn: 'Used today',
+    lastUsedAr: 'استُخدم اليوم',
+    iconKey: 'cloud',
+    tintBg: 'bg-orange-50 dark:bg-orange-950/40',
+    tintColor: 'text-orange-500 dark:text-orange-400',
+  },
+  {
+    id: 'slack-workspace',
+    nameEn: 'Team Messaging',
+    nameAr: 'مراسلات الفريق',
+    descEn: 'Post status updates and inspect allowed thread summaries in linked team channels.',
+    descAr: 'إرسال تحديثات الحالة ومراجعة ملخصات المحادثات في قنوات الفريق المصرح بها.',
+    scopeEn: 'Connector · channels:read',
+    scopeAr: 'موصّل · قراءة القنوات',
+    sourceType: 'connector',
+    lastUsedEn: 'Used 2d ago',
+    lastUsedAr: 'استُخدم قبل يومين',
+    iconKey: 'message',
+    tintBg: 'bg-violet-50 dark:bg-violet-950/40',
+    tintColor: 'text-violet-600 dark:text-violet-400',
+  },
+  {
+    id: 'analytics-warehouse',
+    nameEn: 'Workspace Data Source',
+    nameAr: 'مصدر بيانات مساحة العمل',
+    descEn: 'Run approved read-only queries against structured metrics and reporting tables.',
+    descAr: 'تنفيذ استعلامات قراءة مصرح بها على جداول المؤشرات والتقارير المنظمة.',
+    scopeEn: 'Workspace · read-only',
+    scopeAr: 'مساحة العمل · قراءة فقط',
+    sourceType: 'workspace',
+    lastUsedEn: 'Not used yet',
+    lastUsedAr: 'لم يُستخدم بعد',
+    iconKey: 'database',
+    tintBg: 'bg-emerald-50 dark:bg-emerald-950/40',
+    tintColor: 'text-emerald-600 dark:text-emerald-400',
+  },
+  {
+    id: 'webhook-signing',
+    nameEn: 'Outbound Webhook Signing',
+    nameAr: 'توقيع الويب هوك الصادر',
+    descEn: 'Signs outbound HTTP requests to verified external endpoints managed on the server.',
+    descAr: 'توقيع طلبات HTTP الصادرة إلى نقاط النهاية الخارجية الموثّقة على الخادم.',
+    scopeEn: 'Connector · server-managed',
+    scopeAr: 'موصّل · مدار على الخادم',
+    sourceType: 'connector',
+    lastUsedEn: 'Used 4d ago',
+    lastUsedAr: 'استُخدم قبل 4 أيام',
+    iconKey: 'globe',
+    tintBg: 'bg-cyan-50 dark:bg-cyan-950/40',
+    tintColor: 'text-cyan-600 dark:text-cyan-400',
+  },
+];
+
+const VALID_CREDENTIAL_IDS = new Set(WORKSPACE_AGENT_CREDENTIALS.map((c) => c.id));
+
+/** Normalizes an agent's credentials configuration, dropping unknown IDs. */
+export function normalizeCredentialsConfig(input?: {
+  disabledCredentialIds?: string[];
+}) {
+  const disabledCredentialIds = Array.isArray(input?.disabledCredentialIds)
+    ? [...new Set(input.disabledCredentialIds.filter((id) => VALID_CREDENTIAL_IDS.has(id)))]
+    : [];
+  return { disabledCredentialIds };
+}
+
+/** Returns true when a credential is available to the agent (all default to ON). */
+export function isAgentCredentialEnabled(
+  config: { disabledCredentialIds?: string[] } | undefined,
+  credentialId: string
+): boolean {
+  if (!VALID_CREDENTIAL_IDS.has(credentialId)) return false;
+  return !(config?.disabledCredentialIds ?? []).includes(credentialId);
+}
+
+/** Toggles a workspace credential on or off for this agent immutably. */
+export function toggleAgentCredential(
+  config: { disabledCredentialIds?: string[] } | undefined,
+  credentialId: string
+) {
+  const normalized = normalizeCredentialsConfig(config);
+  if (!VALID_CREDENTIAL_IDS.has(credentialId)) return normalized;
+  const isDisabled = normalized.disabledCredentialIds.includes(credentialId);
+  return {
+    disabledCredentialIds: isDisabled
+      ? normalized.disabledCredentialIds.filter((id) => id !== credentialId)
+      : [...normalized.disabledCredentialIds, credentialId],
+  };
+}
+
+/** Enables or disables all workspace credentials for this agent in one step. */
+export function setAllAgentCredentialsEnabled(
+  _config: { disabledCredentialIds?: string[] } | undefined,
+  enabled: boolean
+) {
+  return {
+    disabledCredentialIds: enabled ? [] : WORKSPACE_AGENT_CREDENTIALS.map((c) => c.id),
+  };
+}
+
+/** Counts how many workspace credentials are currently enabled for this agent. */
+export function countEnabledAgentCredentials(
+  config: { disabledCredentialIds?: string[] } | undefined
+): number {
+  const normalized = normalizeCredentialsConfig(config);
+  return WORKSPACE_AGENT_CREDENTIALS.length - normalized.disabledCredentialIds.length;
+}
+
+/** Filters workspace credentials by search query and enabled state. */
+export function filterAgentCredentials(
+  items: readonly AgentCredentialCatalogItem[],
+  config: { disabledCredentialIds?: string[] } | undefined,
+  query: string,
+  filter: 'all' | 'on' | 'off' = 'all'
+): AgentCredentialCatalogItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    const enabled = isAgentCredentialEnabled(config, item.id);
+    if (filter === 'on' && !enabled) return false;
+    if (filter === 'off' && enabled) return false;
+    if (!q) return true;
+    return (
+      item.id.toLowerCase().includes(q) ||
+      item.nameEn.toLowerCase().includes(q) ||
+      item.nameAr.toLowerCase().includes(q) ||
+      item.descEn.toLowerCase().includes(q) ||
+      item.descAr.toLowerCase().includes(q) ||
+      item.scopeEn.toLowerCase().includes(q) ||
+      item.scopeAr.toLowerCase().includes(q)
+    );
+  });
+}
+
+/** Reads optional query flag (?credentialsError=1) to preview the load error state. */
+export function parseCredentialsErrorFlag(search: string): boolean {
+  if (!search) return false;
+  try {
+    const params = new URLSearchParams(search);
+    return params.get('credentialsError') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export type ImBotChannelId =
+  | 'discord'
+  | 'telegram'
+  | 'slack'
+  | 'feishu'
+  | 'lark'
+  | 'qq'
+  | 'wechat'
+  | 'line'
+  | 'wecom'
+  | 'dingtalk'
+  | 'webhook'
+  | 'whatsapp'
+  | 'imessage';
+
+export interface ImBotChannelCatalogItem {
+  id: ImBotChannelId;
+  nameEn: string;
+  nameAr: string;
+  descEn: string;
+  descAr: string;
+  setupHintEn: string;
+  setupHintAr: string;
+  scopeEn: string;
+  scopeAr: string;
+  comingSoon?: boolean;
+}
+
+/**
+ * Messaging channel integrations available under Agent Settings -> IM bots.
+ * Matches the order and copy from 04-agents/11-im-bots-tab.
+ */
+export const IM_BOT_CHANNELS: readonly ImBotChannelCatalogItem[] = [
+  {
+    id: 'discord',
+    nameEn: 'Discord',
+    nameAr: 'Discord',
+    descEn: 'Support communities in servers and DMs—ideal for moderators, member support, and always-on help.',
+    descAr: 'دعم المجتمعات داخل السيرفرات والرسائل الخاصة — مثالي للمشرفين وخدمة الأعضاء والمساعدة الدائمة.',
+    setupHintEn: 'Authorize the bot app via server-managed OAuth to listen in selected servers and DMs.',
+    setupHintAr: 'امنح تطبيق البوت صلاحية الاتصال عبر OAuth المدار على الخادم للرد في السيرفرات والرسائل الخاصة.',
+    scopeEn: 'Servers · Direct Messages',
+    scopeAr: 'السيرفرات · الرسائل الخاصة',
+  },
+  {
+    id: 'telegram',
+    nameEn: 'Telegram',
+    nameAr: 'Telegram',
+    descEn: 'Offer fast AI help in private and group chats—ideal for communities, audiences, and lightweight support.',
+    descAr: 'تقديم مساعدة ذكية سريعة في المحادثات الخاصة والمجموعات — مثالي للمجتمعات والدعم السريع.',
+    setupHintEn: 'Link your workspace bot handle via the server bridge to handle private chats and groups.',
+    setupHintAr: 'اربط معرّف البوت الخاص بمساحة العمل عبر جسر الخادم لاستقبال المحادثات الخاصة والمجموعات.',
+    scopeEn: 'Private chats · Groups',
+    scopeAr: 'محادثات خاصة · مجموعات',
+  },
+  {
+    id: 'slack',
+    nameEn: 'Slack',
+    nameAr: 'Slack',
+    descEn: 'Answer questions and run agent workflows in channels or DMs—ideal for teams that live in Slack.',
+    descAr: 'الإجابة عن الأسئلة وتشغيل مهام الوكيل داخل القنوات أو الرسائل المباشرة — مثالي للفرق التي تعتمد على Slack.',
+    setupHintEn: 'Connect your Slack workspace so teammates can @-mention this agent directly in channels.',
+    setupHintAr: 'اربط مساحة عمل Slack ليتمكن أعضاء الفريق من الإشارة إلى الوكيل مباشرة داخل القنوات.',
+    scopeEn: 'Channels · Threads · DMs',
+    scopeAr: 'القنوات · السلاسل · الرسائل الخاصة',
+  },
+  {
+    id: 'feishu',
+    nameEn: 'Feishu',
+    nameAr: 'Feishu',
+    descEn: 'Answer questions and assist work directly in chats—ideal for teams that collaborate in Feishu.',
+    descAr: 'الإجابة عن الأسئلة ومساعدة الفريق مباشرة داخل المحادثات — مثالي للفرق التي تتعاون عبر Feishu.',
+    setupHintEn: 'Enable the Feishu enterprise app connector managed by your workspace admin.',
+    setupHintAr: 'فعّل موصّل تطبيق Feishu المؤسسي المدار من قِبل مسؤول مساحة العمل.',
+    scopeEn: 'Team chats · Enterprise',
+    scopeAr: 'محادثات الفريق · مؤسسات',
+  },
+  {
+    id: 'lark',
+    nameEn: 'Lark',
+    nameAr: 'Lark',
+    descEn: 'Answer questions and assist work directly in chats—ideal for teams that collaborate in Lark.',
+    descAr: 'الإجابة عن الأسئلة ومساعدة الفريق مباشرة داخل المحادثات — مثالي للفرق التي تتعاون عبر Lark.',
+    setupHintEn: 'Enable the Lark bot connector to collaborate with this agent across group threads.',
+    setupHintAr: 'فعّل موصّل بوت Lark للتعاون مع هذا الوكيل عبر سلاسل المحادثات الجماعية.',
+    scopeEn: 'Team chats · Global',
+    scopeAr: 'محادثات الفريق · عالمي',
+  },
+  {
+    id: 'qq',
+    nameEn: 'QQ',
+    nameAr: 'QQ',
+    descEn: 'Serve users in private, group, and guild chats—ideal for Chinese communities, support, and fan groups.',
+    descAr: 'خدمة المستخدمين في المحادثات الخاصة والمجموعات والقنوات — مثالي للمجتمعات والدعم.',
+    setupHintEn: 'Activate the QQ bot bridge to respond automatically to @-mentions and private inquiries.',
+    setupHintAr: 'فعّل جسر بوت QQ للرد التلقائي على الإشارات والاستفسارات الخاصة.',
+    scopeEn: 'Private · Group · Guild',
+    scopeAr: 'خاص · مجموعات · قنوات',
+  },
+  {
+    id: 'wechat',
+    nameEn: 'WeChat',
+    nameAr: 'WeChat',
+    descEn: 'Make the agent available in everyday chats—ideal for personal assistance and WeChat-based audiences.',
+    descAr: 'إتاحة الوكيل داخل المحادثات اليومية — مثالي للمساعدة الشخصية والجمهور على WeChat.',
+    setupHintEn: 'Route messages from your approved WeChat service bridge directly to this agent.',
+    setupHintAr: 'وجّه الرسائل من جسر WeChat المعتمد مباشرة إلى هذا الوكيل.',
+    scopeEn: 'Everyday chats · Bridge',
+    scopeAr: 'محادثات يومية · جسر ربط',
+  },
+  {
+    id: 'line',
+    nameEn: 'LINE',
+    nameAr: 'LINE',
+    descEn: 'Provide help in direct and group chats—ideal for customer service, communities, and official accounts.',
+    descAr: 'تقديم المساعدة في المحادثات المباشرة والجماعية — مثالي لخدمة العملاء والحسابات الرسمية.',
+    setupHintEn: 'Attach your official LINE Messaging API channel managed securely on the server.',
+    setupHintAr: 'اربط قناة LINE Messaging الرسمية المدارة بأمان على الخادم.',
+    scopeEn: 'Official accounts · Groups',
+    scopeAr: 'حسابات رسمية · مجموعات',
+  },
+  {
+    id: 'wecom',
+    nameEn: 'WeCom',
+    nameAr: 'WeCom',
+    descEn: 'Answer colleagues in WeCom direct chats and in internal group chats when they @-mention the bot—ideal for teams.',
+    descAr: 'الرد على الزملاء في محادثات WeCom المباشرة والمجموعات الداخلية عند الإشارة إلى البوت.',
+    setupHintEn: 'Enable WeCom internal bot routing for your organization workspace.',
+    setupHintAr: 'فعّل توجيه بوت WeCom الداخلي لمساحة عمل مؤسستك.',
+    scopeEn: 'Direct · Group @-mentions',
+    scopeAr: 'مباشر · إشارات المجموعات',
+  },
+  {
+    id: 'dingtalk',
+    nameEn: 'DingTalk',
+    nameAr: 'DingTalk',
+    descEn: 'Answer questions and assist work in single chats and group @-mentions—ideal for teams that collaborate in DingTalk.',
+    descAr: 'الإجابة عن الأسئلة ومساعدة العمل في المحادثات الفردية وإشارات المجموعات داخل DingTalk.',
+    setupHintEn: 'Connect your DingTalk robot connector managed through workspace settings.',
+    setupHintAr: 'اربط موصّل بوت DingTalk المدار عبر إعدادات مساحة العمل.',
+    scopeEn: 'Direct · Group @-mentions',
+    scopeAr: 'مباشر · إشارات المجموعات',
+  },
+  {
+    id: 'webhook',
+    nameEn: 'Custom Webhook',
+    nameAr: 'ويب هوك مخصص',
+    descEn: "Connect any chat platform you run: it POSTs signed messages in, and the agent's replies are POSTed to your endpoint.",
+    descAr: 'اربط أي منصة محادثة خاصة بك: ترسل الرسائل الموقّعة بالـ POST وتُعاد ردود الوكيل إلى نقطة النهاية الخاصة بك.',
+    setupHintEn: 'Provide your HTTPS callback URL; request signing stays managed securely server-side.',
+    setupHintAr: 'أدخل رابط الاستدعاء HTTPS الخاص بك؛ ويبقى توقيع الطلبات مداراً بأمان على الخادم.',
+    scopeEn: 'HTTPS · Signed POST',
+    scopeAr: 'HTTPS · طلبات POST موقّعة',
+  },
+  {
+    id: 'whatsapp',
+    nameEn: 'WhatsApp',
+    nameAr: 'WhatsApp',
+    descEn: 'Meet customers in familiar mobile chats for support and follow-ups—ideal for customer-facing teams.',
+    descAr: 'تواصل مع العملاء عبر محادثات الجوال المألوفة للدعم والمتابعة — مثالي لفرق خدمة العملاء.',
+    setupHintEn: 'WhatsApp Business integration is coming soon.',
+    setupHintAr: 'تكامل واتساب للأعمال قادم قريباً.',
+    scopeEn: 'Business API',
+    scopeAr: 'واجهة الأعمال',
+    comingSoon: true,
+  },
+  {
+    id: 'imessage',
+    nameEn: 'iMessage',
+    nameAr: 'iMessage',
+    descEn: 'Chat with the agent from Messages through your own Mac—ideal for private, personal assistance.',
+    descAr: 'تحدّث مع الوكيل عبر تطبيق الرسائل من جهاز Mac الخاص بك — مثالي للمساعدة الشخصية الخاصة.',
+    setupHintEn: 'iMessage desktop bridge is coming soon.',
+    setupHintAr: 'جسر iMessage لسطح المكتب قادم قريباً.',
+    scopeEn: 'macOS Bridge',
+    scopeAr: 'جسر macOS',
+    comingSoon: true,
+  },
+];
+
+const CONNECTABLE_IM_BOT_IDS = new Set<string>(
+  IM_BOT_CHANNELS.filter((c) => !c.comingSoon).map((c) => c.id)
+);
+
+/** Normalizes an agent's persisted IM bots configuration, dropping unknown/unreleased IDs. */
+export function normalizeImBotsConfig(input?: {
+  connectedChannelIds?: string[];
+  webhookUrl?: string;
+}): { connectedChannelIds: string[]; webhookUrl?: string } {
+  const connectedChannelIds = Array.isArray(input?.connectedChannelIds)
+    ? [...new Set(input.connectedChannelIds.filter((id) => CONNECTABLE_IM_BOT_IDS.has(id)))]
+    : [];
+  const rawUrl = typeof input?.webhookUrl === 'string' ? input.webhookUrl.trim() : '';
+  return rawUrl
+    ? { connectedChannelIds, webhookUrl: rawUrl }
+    : { connectedChannelIds };
+}
+
+/** Returns true when the given IM bot channel is connected to this agent. */
+export function isImBotConnected(
+  config: { connectedChannelIds?: string[] } | undefined,
+  channelId: string
+): boolean {
+  if (!CONNECTABLE_IM_BOT_IDS.has(channelId)) return false;
+  return (config?.connectedChannelIds ?? []).includes(channelId);
+}
+
+/** Connects or disconnects a supported IM bot channel immutably. */
+export function toggleImBotConnection(
+  config: { connectedChannelIds?: string[]; webhookUrl?: string } | undefined,
+  channelId: string,
+  nextConnected?: boolean
+): { connectedChannelIds: string[]; webhookUrl?: string } {
+  const normalized = normalizeImBotsConfig(config);
+  if (!CONNECTABLE_IM_BOT_IDS.has(channelId)) return normalized;
+  const currentlyConnected = normalized.connectedChannelIds.includes(channelId);
+  const shouldConnect = nextConnected ?? !currentlyConnected;
+  const nextIds = shouldConnect
+    ? currentlyConnected
+      ? normalized.connectedChannelIds
+      : [...normalized.connectedChannelIds, channelId]
+    : normalized.connectedChannelIds.filter((id) => id !== channelId);
+  return {
+    ...normalized,
+    connectedChannelIds: nextIds,
+  };
+}
+
+/** Shows the personal-device warning banner whenever the agent is not running on Cloud. */
+export function shouldShowPersonalDeviceBanner(
+  environment?: 'auto' | 'cloud' | 'local' | 'sandbox'
+): boolean {
+  return environment !== 'cloud';
+}
+
+/** Returns the localized label displayed in the personal-device warning banner. */
+export function getPersonalDeviceLabel(
+  environment: 'auto' | 'cloud' | 'local' | 'sandbox' | undefined,
+  isAr: boolean
+): string {
+  switch (environment) {
+    case 'local':
+      return isAr ? 'الجهاز المحلي' : 'Local machine';
+    case 'sandbox':
+      return isAr ? 'البيئة المعزولة' : 'Sandbox device';
+    case 'cloud':
+      return isAr ? 'آلة سحابية' : 'Cloud machine';
+    default:
+      return isAr ? 'تحديد الجهاز تلقائياً' : 'Auto-select device';
+  }
+}
+
+/** Validates an optional Custom Webhook callback URL (must be http(s)). */
+export function validateWebhookCallbackUrl(url: string): { valid: boolean; normalized: string } {
+  const trimmed = url.trim();
+  if (!trimmed) return { valid: false, normalized: '' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { valid: false, normalized: '' };
+    }
+    return { valid: true, normalized: parsed.toString() };
+  } catch {
+    return { valid: false, normalized: '' };
+  }
+}
+
+export type StatsDimension = 'day' | 'week';
+export type StatsTimeRangeDays = 7 | 30 | 90;
+export type StatsMetricMode = 'cost' | 'token';
+
+export interface UsageSeriesPoint {
+  key: string;
+  label: string;
+  cost: number;
+  tokens: number;
+  requests: number;
+}
+
+export interface UsageByModelRow {
+  modelId: string;
+  billing: 'platform' | 'byok';
+  requests: number;
+  tokens: number;
+  cost: number;
+}
+
+export interface AgentUsageStatistics {
+  rangeDays: StatsTimeRangeDays;
+  dimension: StatsDimension;
+  hasData: boolean;
+  totalCost: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  hitRatePercent: number;
+  series: UsageSeriesPoint[];
+  byModel: UsageByModelRow[];
+}
+
+const MODEL_PRICING_PER_MILLION: Record<string, { input: number; output: number }> = {
+  'deepseek-v4.1-flash': { input: 0.14, output: 0.28 },
+  'glm-5.2': { input: 0.5, output: 1.5 },
+  'kimi-k2.7-code': { input: 0.6, output: 1.8 },
+  'gemini-2.5-pro': { input: 1.25, output: 5.0 },
+  'claude-3.7-sonnet': { input: 3.0, output: 15.0 },
+};
+
+const DEFAULT_MODEL_PRICING = { input: 0.5, output: 1.5 };
+
+function estimateMessageCost(
+  modelId: string,
+  role: 'user' | 'assistant',
+  tokens: number
+): number {
+  const pricing = MODEL_PRICING_PER_MILLION[modelId] ?? DEFAULT_MODEL_PRICING;
+  const rate = role === 'user' ? pricing.input : pricing.output;
+  return (tokens / 1_000_000) * rate;
+}
+
+function toUtcDayStartMs(date: Date): number {
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+function formatUtcDayKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function formatUtcWeekKey(ms: number): string {
+  const d = new Date(ms);
+  const weekday = d.getUTCDay();
+  // Monday-based week start for consistent grouping across locales
+  const diffToMonday = weekday === 0 ? 6 : weekday - 1;
+  return formatUtcDayKey(ms - diffToMonday * 86400000);
+}
+
+function formatBucketLabel(key: string): string {
+  const [, month, day] = key.split('-');
+  return `${month}/${day}`;
+}
+
+/**
+ * Computes agent usage KPIs, time-series chart buckets, and per-model breakdown
+ * strictly scoped to the requested agent and selected time range.
+ */
+export function computeAgentUsageStatistics(params: {
+  agentId: string;
+  conversations: readonly Conversation[];
+  dimension: StatsDimension;
+  rangeDays: StatsTimeRangeDays;
+  now?: Date;
+}): AgentUsageStatistics {
+  const { agentId, conversations, dimension, rangeDays, now = new Date() } = params;
+  const endMs = toUtcDayStartMs(now);
+  const startMs = endMs - (rangeDays - 1) * 86400000;
+
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalCost = 0;
+
+  const bucketMap = new Map<string, { cost: number; tokens: number; requests: number }>();
+  const modelMap = new Map<
+    string,
+    { billing: 'platform' | 'byok'; requests: number; tokens: number; cost: number }
+  >();
+
+  for (const conv of conversations) {
+    if (conv.agentId !== agentId) continue;
+    for (const msg of conv.messages) {
+      const isoDay = msg.timestamp?.slice(0, 10);
+      if (!isoDay || !/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) continue;
+      const msgMs = Date.parse(`${isoDay}T00:00:00Z`);
+      if (Number.isNaN(msgMs) || msgMs < startMs || msgMs > endMs) continue;
+
+      const tokens = Math.ceil(msg.content.length / 4);
+      const modelId = msg.modelId || conv.modelId || 'deepseek-v4.1-flash';
+      const cost = estimateMessageCost(modelId, msg.role, tokens);
+      const isAssistant = msg.role === 'assistant';
+
+      if (isAssistant) {
+        outputTokens += tokens;
+      } else {
+        inputTokens += tokens;
+      }
+      totalCost += cost;
+
+      const bucketKey =
+        dimension === 'week' ? formatUtcWeekKey(msgMs) : formatUtcDayKey(msgMs);
+      const prevBucket = bucketMap.get(bucketKey) ?? { cost: 0, tokens: 0, requests: 0 };
+      bucketMap.set(bucketKey, {
+        cost: prevBucket.cost + cost,
+        tokens: prevBucket.tokens + tokens,
+        requests: prevBucket.requests + (isAssistant ? 1 : 0),
+      });
+
+      const prevModel = modelMap.get(modelId) ?? {
+        billing: 'platform' as const,
+        requests: 0,
+        tokens: 0,
+        cost: 0,
+      };
+      modelMap.set(modelId, {
+        ...prevModel,
+        requests: prevModel.requests + (isAssistant ? 1 : 0),
+        tokens: prevModel.tokens + tokens,
+        cost: prevModel.cost + cost,
+      });
+    }
+  }
+
+  const totalTokens = inputTokens + outputTokens;
+  const hasData = totalTokens > 0;
+
+  const series: UsageSeriesPoint[] = [];
+  if (hasData) {
+    if (dimension === 'day') {
+      for (let ms = startMs; ms <= endMs; ms += 86400000) {
+        const key = formatUtcDayKey(ms);
+        const entry = bucketMap.get(key) ?? { cost: 0, tokens: 0, requests: 0 };
+        series.push({
+          key,
+          label: formatBucketLabel(key),
+          cost: entry.cost,
+          tokens: entry.tokens,
+          requests: entry.requests,
+        });
+      }
+    } else {
+      const seenWeeks = new Set<string>();
+      for (let ms = startMs; ms <= endMs; ms += 86400000) {
+        const key = formatUtcWeekKey(ms);
+        if (seenWeeks.has(key)) continue;
+        seenWeeks.add(key);
+        const entry = bucketMap.get(key) ?? { cost: 0, tokens: 0, requests: 0 };
+        series.push({
+          key,
+          label: formatBucketLabel(key),
+          cost: entry.cost,
+          tokens: entry.tokens,
+          requests: entry.requests,
+        });
+      }
+    }
+  }
+
+  const byModel: UsageByModelRow[] = [...modelMap.entries()]
+    .map(([modelId, entry]) => ({
+      modelId,
+      billing: entry.billing,
+      requests: entry.requests,
+      tokens: entry.tokens,
+      cost: entry.cost,
+    }))
+    .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
+
+  return {
+    rangeDays,
+    dimension,
+    hasData,
+    totalCost,
+    totalTokens,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: 0,
+    hitRatePercent: 0,
+    series,
+    byModel,
+  };
+}
+
+/** Formats a USD cost figure cleanly for KPI headers and tables. */
+export function formatUsdCost(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '$0.00';
+  if (amount < 0.01) return `$${amount.toFixed(4)}`;
+  return `$${amount.toFixed(2)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Agent Tasks & Goals (04-agents/14-agent-tasks-goals)
+// ---------------------------------------------------------------------------
+
+export type AgentTaskTemplateIcon =
+  | 'calendar'
+  | 'graduation'
+  | 'home'
+  | 'book'
+  | 'sparkles'
+  | 'brain'
+  | 'chart'
+  | 'mail'
+  | 'code'
+  | 'target'
+  | 'shield'
+  | 'compass';
+
+export interface AgentTaskTemplate {
+  id: string;
+  icon: AgentTaskTemplateIcon;
+  titleEn: string;
+  titleAr: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  instructionEn: string;
+  instructionAr: string;
+  labels: string[];
+  accentBg: string;
+}
+
+export const AGENT_TASK_TEMPLATES: readonly AgentTaskTemplate[] = [
+  // Batch 0 — matches 1-tasks.png
+  {
+    id: 'tpl-morning-ritual',
+    icon: 'calendar',
+    titleEn: 'Morning ritual',
+    titleAr: 'طقوس الصباح',
+    descriptionEn:
+      "Every day at 7: weather, today's schedule, a thought-of-the-day, and a movement nudge — a gentle start.",
+    descriptionAr:
+      'كل يوم الساعة 7: حالة الطقس، جدول اليوم، فكرة ملهمة، وتذكير بسيط للحركة لبداية هادئة.',
+    instructionEn:
+      "Prepare my daily 7 AM morning briefing with weather, today's schedule, one thought-of-the-day, and a light movement nudge.",
+    instructionAr:
+      'أعدّ لي موجز الصباح اليومي الساعة 7 شاملاً الطقس وجدول اليوم وفكرة ملهمة وتذكيراً خفيفاً بالحركة.',
+    labels: ['daily'],
+    accentBg: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  },
+  {
+    id: 'tpl-industry-research',
+    icon: 'graduation',
+    titleEn: 'Industry research weekly',
+    titleAr: 'بحث القطاع الأسبوعي',
+    descriptionEn:
+      'Every Monday, market dynamics, funding, new players and regulatory shifts in your sector.',
+    descriptionAr:
+      'كل إثنين: ديناميكيات السوق والتمويل واللاعبين الجدد والتغيرات التنظيمية في مجالك.',
+    instructionEn:
+      'Compile a weekly Monday industry research digest covering market dynamics, funding rounds, new entrants, and regulatory shifts.',
+    instructionAr:
+      'اجمع ملخص بحث قطاعي أسبوعي كل إثنين يغطي حركة السوق وجولات التمويل والمنافسين الجدد والتغيرات التنظيمية.',
+    labels: ['research'],
+    accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  {
+    id: 'tpl-sunday-reflection',
+    icon: 'home',
+    titleEn: 'Sunday reflection',
+    titleAr: 'مراجعة الأحد الأسبوعية',
+    descriptionEn:
+      'Every Sunday night, walk through 5 questions: best moment, frustrations, top 3 for next week.',
+    descriptionAr:
+      'كل ليلة أحد: 5 أسئلة للمراجعة تشمل أفضل لحظة والتحديات وأهم 3 أولويات للأسبوع القادم.',
+    instructionEn:
+      'Guide my Sunday night reflection with 5 structured questions covering best moment, frustrations, and top 3 priorities for next week.',
+    instructionAr:
+      'قد معي جلسة مراجعة ليلة الأحد عبر 5 أسئلة منظمة تشمل أفضل لحظة والتحديات وأهم 3 أولويات للأسبوع القادم.',
+    labels: ['weekly'],
+    accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  {
+    id: 'tpl-must-read-papers',
+    icon: 'book',
+    titleEn: 'Must-read papers weekly',
+    titleAr: 'أهم الأوراق العلمية أسبوعياً',
+    descriptionEn:
+      'Every Sunday night, 3 most-cited / most-discussed papers from this week as a deep-read list.',
+    descriptionAr:
+      'كل ليلة أحد: قائمة قراءة عميقة لأكثر 3 أوراق علمية استشهاداً ونقاشاً هذا الأسبوع.',
+    instructionEn:
+      'Curate a Sunday night list of the 3 most-cited and most-discussed research papers from this week with deep-read takeaways.',
+    instructionAr:
+      'أعدّ كل ليلة أحد قائمة بأكثر 3 أوراق بحثية استشهاداً ونقاشاً هذا الأسبوع مع خلاصة قراءة عميقة.',
+    labels: ['research'],
+    accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  {
+    id: 'tpl-arxiv-daily',
+    icon: 'sparkles',
+    titleEn: 'ArXiv daily picks',
+    titleAr: 'مختارات ArXiv اليومية',
+    descriptionEn:
+      'Each morning, 5 fresh arXiv papers in your research area with one-line summaries.',
+    descriptionAr:
+      'كل صباح: 5 أوراق حديثة من arXiv في مجال اهتمامك مع ملخص من سطر واحد لكل ورقة.',
+    instructionEn:
+      'Send 5 fresh arXiv papers each morning tailored to my research area, each with a concise one-line summary.',
+    instructionAr:
+      'أرسل كل صباح 5 أوراق حديثة من arXiv في مجالي البحثي مع ملخص موجز من سطر واحد لكل ورقة.',
+    labels: ['research'],
+    accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  {
+    id: 'tpl-child-study',
+    icon: 'brain',
+    titleEn: 'Child study weekly',
+    titleAr: 'متابعة الدراسة الأسبوعية',
+    descriptionEn:
+      "Tell me what your child is studying — every Sunday, this week's progress + next week's focus.",
+    descriptionAr:
+      'أخبرني بما يدرسه طفلك — كل أحد تحصل على ملخص تقدم هذا الأسبوع وتركيز الأسبوع القادم.',
+    instructionEn:
+      "Prepare a Sunday study progress summary based on this week's topics and suggest clear focus areas for next week.",
+    instructionAr:
+      'أعدّ كل أحد ملخصاً لتقدم الدراسة بناءً على مواضيع هذا الأسبوع مع اقتراح محاور التركيز للأسبوع القادم.',
+    labels: ['weekly'],
+    accentBg: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  // Batch 1 — revealed when clicking Refresh
+  {
+    id: 'tpl-competitor-pulse',
+    icon: 'chart',
+    titleEn: 'Product launch tracker',
+    titleAr: 'متابعة إطلاق المنتجات',
+    descriptionEn:
+      'Track major releases, changelog updates, and positioning shifts across your product category.',
+    descriptionAr:
+      'تابع أبرز الإصدارات وتحديثات الميزات وتحولات التموضع في فئة منتجك.',
+    instructionEn:
+      'Summarize notable product releases, changelog highlights, and pricing updates from key peers this week.',
+    instructionAr:
+      'لخّص أبرز إطلاقات المنتجات وتحديثات السجل وتغيرات الأسعار لدى المنافسين هذا الأسبوع.',
+    labels: ['product'],
+    accentBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  },
+  {
+    id: 'tpl-inbox-triage',
+    icon: 'mail',
+    titleEn: 'Weekly inbox digest',
+    titleAr: 'موجز البريد الأسبوعي',
+    descriptionEn:
+      'Distill high-signal threads, unresolved questions, and follow-up commitments into one clean brief.',
+    descriptionAr:
+      'استخلص المحادثات المهمة والأسئلة المعلقة والالتزامات القادمة في موجز واحد مرتب.',
+    instructionEn:
+      'Create a concise weekly digest highlighting important threads, pending questions, and action items needing reply.',
+    instructionAr:
+      'أنشئ موجزاً أسبوعياً يبرز المحادثات المهمة والأسئلة المعلقة وبنود المتابعة التي تحتاج إلى رد.',
+    labels: ['productivity'],
+    accentBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  },
+  {
+    id: 'tpl-pr-review',
+    icon: 'code',
+    titleEn: 'Release readiness check',
+    titleAr: 'فحص جاهزية الإطلاق',
+    descriptionEn:
+      'Before every release, verify docs, changelog entries, open blockers, and rollback notes.',
+    descriptionAr:
+      'قبل كل إصدار: تحقق من التوثيق وسجل التغييرات والعوائق المفتوحة وخطة التراجع.',
+    instructionEn:
+      'Run a release readiness checklist reviewing open blockers, changelog completeness, docs updates, and rollback steps.',
+    instructionAr:
+      'نفّذ قائمة فحص جاهزية الإطلاق بمراجعة العوائق المفتوحة وسجل التغييرات والتوثيق وخطوات التراجع.',
+    labels: ['engineering'],
+    accentBg: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
+  },
+  {
+    id: 'tpl-sprint-goals',
+    icon: 'target',
+    titleEn: 'Weekly priorities check-in',
+    titleAr: 'تحديث الأولويات الأسبوعية',
+    descriptionEn:
+      'Every Monday morning, rank the top 3 outcomes to finish and flag any at-risk commitments.',
+    descriptionAr:
+      'كل صباح إثنين: رتّب أهم 3 مخرجات للإنجاز ونبّه على أي التزامات معرضة للتأخر.',
+    instructionEn:
+      'Draft my Monday priorities check-in with the top 3 target outcomes, dependencies, and any at-risk tasks.',
+    instructionAr:
+      'اكتب تحديث أولويات الإثنين بأهم 3 مخرجات مستهدفة والاعتماديات والمهام المعرضة للتأخر.',
+    labels: ['planning'],
+    accentBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+  },
+  {
+    id: 'tpl-security-sweep',
+    icon: 'shield',
+    titleEn: 'Dependency audit brief',
+    titleAr: 'موجز تدقيق الاعتماديات',
+    descriptionEn:
+      'Bi-weekly review of outdated packages, breaking upgrades, and security advisories.',
+    descriptionAr:
+      'مراجعة نصف شهرية للحزم القديمة والتحديثات الجوهرية والتنبيهات الأمنية.',
+    instructionEn:
+      'Prepare a dependency health brief listing outdated packages, notable security advisories, and safe upgrade steps.',
+    instructionAr:
+      'أعدّ موجز سلامة الاعتماديات متضمناً الحزم القديمة والتنبيهات الأمنية وخطوات الترقية الآمنة.',
+    labels: ['engineering'],
+    accentBg: 'bg-slate-500/10 text-slate-600 dark:text-slate-300',
+  },
+  {
+    id: 'tpl-reading-list',
+    icon: 'compass',
+    titleEn: 'Design inspiration radar',
+    titleAr: 'رادار إلهام التصميم',
+    descriptionEn:
+      'Every Friday, collect standout interfaces, typography systems, and interaction patterns worth saving.',
+    descriptionAr:
+      'كل جمعة: اجمع أبرز الواجهات وأنظمة الطباعة وأنماط التفاعل التي تستحق الحفظ.',
+    instructionEn:
+      'Curate a Friday design radar with standout UI patterns, typography systems, and interaction ideas relevant to our product.',
+    instructionAr:
+      'اجمع كل جمعة رادار تصميم يضم أبرز أنماط الواجهات والطباعة وأفكار التفاعل المناسبة لمنتجنا.',
+    labels: ['design'],
+    accentBg: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
+  },
+];
+
+/** Returns a slice of 6 task templates for the given refresh index (wraps cleanly). */
+export function getAgentTaskTemplateBatch(batchIndex: number): readonly AgentTaskTemplate[] {
+  const pageSize = 6;
+  const pageCount = Math.ceil(AGENT_TASK_TEMPLATES.length / pageSize);
+  const safePage = ((Math.floor(batchIndex) % pageCount) + pageCount) % pageCount;
+  const start = safePage * pageSize;
+  return AGENT_TASK_TEMPLATES.slice(start, start + pageSize);
+}
+
+/** Filters work tasks strictly assigned to the specified agent. */
+export function filterAgentWorkTasks(
+  workTasks: readonly WorkTaskItem[],
+  agentId: string,
+  options?: {
+    query?: string;
+    statusFilter?: 'all' | WorkTaskItem['status'];
+    showCompleted?: boolean;
+  }
+): WorkTaskItem[] {
+  const q = options?.query?.trim().toLowerCase() ?? '';
+  const statusFilter = options?.statusFilter ?? 'all';
+  const showCompleted = options?.showCompleted ?? true;
+
+  return workTasks.filter((task) => {
+    if (task.agentId !== agentId) return false;
+    if (!showCompleted && (task.status === 'completed' || task.status === 'canceled')) {
+      return false;
+    }
+    if (statusFilter !== 'all' && task.status !== statusFilter) {
+      return false;
+    }
+    if (q) {
+      const hay = `${task.key} ${task.title} ${task.instruction} ${task.labels.join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export type AgentWorkspaceKbSort = 'newest' | 'oldest' | 'title';
+
+export interface AgentWorkspaceKbItem {
+  id: string;
+  title: string;
+  kind: 'doc' | 'file';
+  kbId?: string | null;
+  sizeLabel?: string;
+  updatedAt: string;
+}
+
+/**
+ * Returns documents and files scoped strictly to an agent's active knowledge config.
+ * Excludes disabled knowledge bases so the docked panel mirrors what the agent reads.
+ */
+export function resolveAgentWorkspaceKbItems(
+  agent: Pick<Agent, 'knowledgeConfig'>,
+  libraryDocs: readonly LibraryDoc[]
+): AgentWorkspaceKbItem[] {
+  const config = normalizeKnowledgeConfig(agent);
+  const activeKbIds = new Set(
+    config.attachedKbIds.filter((id) => !config.disabledKbIds.includes(id))
+  );
+
+  const docItems: AgentWorkspaceKbItem[] = libraryDocs
+    .filter((doc) => doc.kbId !== null && activeKbIds.has(doc.kbId))
+    .map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      kind: 'doc',
+      kbId: doc.kbId,
+      updatedAt: doc.updatedAt,
+    }));
+
+  const fileItems: AgentWorkspaceKbItem[] = config.files.map((file) => ({
+    id: file.id,
+    title: file.name,
+    kind: 'file',
+    sizeLabel: file.sizeLabel,
+    updatedAt: file.addedAt,
+  }));
+
+  return [...docItems, ...fileItems];
+}
+
+/** Sorts agent workspace knowledge base items by recency or alphabetical title. */
+export function sortAgentWorkspaceKbItems(
+  items: readonly AgentWorkspaceKbItem[],
+  sortOrder: AgentWorkspaceKbSort
+): AgentWorkspaceKbItem[] {
+  const list = [...items];
+  if (sortOrder === 'title') {
+    return list.sort((a, b) => a.title.localeCompare(b.title));
+  }
+  if (sortOrder === 'oldest') {
+    return list.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  }
+  return list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Cycles sort mode in the docked Knowledge base panel toolbar. */
+export function cycleAgentWorkspaceKbSort(
+  current: AgentWorkspaceKbSort
+): AgentWorkspaceKbSort {
+  if (current === 'newest') return 'oldest';
+  if (current === 'oldest') return 'title';
+  return 'newest';
+}
+

@@ -122,6 +122,15 @@ export interface AgentToolsConfig {
   memoryConfig?: AgentMemoryToolConfig;
 }
 
+export interface AgentCredentialsConfig {
+  disabledCredentialIds: string[];
+}
+
+export interface AgentImBotsConfig {
+  connectedChannelIds: string[];
+  webhookUrl?: string;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -142,6 +151,8 @@ export interface Agent {
   reasoningEffort?: ReasoningEffort;
   engineConfig?: AgentEngineConfig;
   toolsConfig?: AgentToolsConfig;
+  credentialsConfig?: AgentCredentialsConfig;
+  imBotsConfig?: AgentImBotsConfig;
 }
 
 export interface ExecutionTarget {

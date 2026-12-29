@@ -31,11 +31,23 @@ export type ScheduleFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'h
 /** Web search behavior inside the Task Agent side drawer. */
 export type WebSearchMode = 'off' | 'auto';
 
-/** Group-by modes available from the header Display/Sliders popover. */
-export type TaskGroupBy = 'status' | 'priority' | 'none';
+/** Layout mode for the Tasks list tab. */
+export type TaskViewMode = 'list' | 'board';
 
-/** Sort modes available from the header Display/Sliders popover. */
-export type TaskSortBy = 'newest' | 'oldest' | 'priority';
+/** Group-by modes available from the header View options popover. */
+export type TaskGroupBy = 'status' | 'priority' | 'agent' | 'none';
+
+/** Sort modes available from the header View options popover. */
+export type TaskSortBy =
+  | 'updated_at'
+  | 'created_at'
+  | 'newest'
+  | 'oldest'
+  | 'priority'
+  | 'title';
+
+/** Visibility window for completed and canceled tasks. */
+export type TaskCompletedRange = 'none' | 'day' | 'week' | 'month' | 'all';
 
 /** Core task record rendered inside the grouped Tasks list. */
 export interface WorkTaskItem {
@@ -142,13 +154,20 @@ export interface TaskFilterState {
   datePreset: 'all' | 'today' | 'week' | 'month';
 }
 
-/** Display preferences controlled by the Tasks header sliders popover. */
+/** Display preferences controlled by the Tasks header view options popover. */
 export interface TaskDisplayOptions {
   groupBy: TaskGroupBy;
   sortBy: TaskSortBy;
   showEmptyGroups: boolean;
   showCompleted: boolean;
   compactRows: boolean;
+  viewMode?: TaskViewMode;
+  subGroupBy?: TaskGroupBy;
+  sortDirection?: 'asc' | 'desc';
+  sortCompletedByRecency?: boolean;
+  completedCanceledRange?: TaskCompletedRange;
+  showArchived?: boolean;
+  showSubTasks?: boolean;
 }
 
 /** Message inside the split-pane Task Agent side drawer. */

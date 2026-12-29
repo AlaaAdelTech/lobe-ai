@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   Bot,
   Calendar,
   Check,
@@ -14,6 +16,8 @@ import {
   ChevronRight,
   CircleDashed,
   Folder,
+  LayoutGrid,
+  List,
   ListFilter,
   SignalHigh,
   SlidersHorizontal,
@@ -451,7 +455,7 @@ export function TaskFilterPopover({
   );
 }
 
-/** Display options sliders popover controlling grouping, sorting, and row density. */
+/** View options popover matching 05-tasks-goals/02-task-list-view-options/1-dialog.png. */
 export function TaskDisplayPopover({
   options,
   onChange,
@@ -463,6 +467,15 @@ export function TaskDisplayPopover({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
+  const viewMode = options.viewMode ?? 'list';
+  const subGroupBy = options.subGroupBy ?? 'none';
+  const sortDirection = options.sortDirection ?? 'desc';
+  const sortCompletedByRecency = options.sortCompletedByRecency ?? true;
+  const completedCanceledRange =
+    options.completedCanceledRange ?? (options.showCompleted ? 'all' : 'none');
+  const showArchived = options.showArchived ?? false;
+  const showSubTasks = options.showSubTasks ?? false;
+
   useEffect(() => {
     if (!open) return;
     function handleOutside(event: MouseEvent) {
@@ -470,9 +483,42 @@ export function TaskDisplayPopover({
         setOpen(false);
       }
     }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [open]);
+
+  const SortDirIcon = sortDirection === 'asc' ? ArrowUpNarrowWide : ArrowDownWideNarrow;
+
+  const renderSwitch = (
+    label: string,
+    checked: boolean,
+    onToggle: (next: boolean) => void
+  ) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onToggle(!checked)}
+      className="flex w-full items-center justify-between gap-3 py-1 text-start text-[12.5px] text-[var(--ink-primary)] transition hover:opacity-90"
+    >
+      <span className="leading-snug">{label}</span>
+      <span
+        className={cn(
+          'inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full px-[2px] transition-colors',
+          checked ? 'justify-end bg-[var(--ink-primary)]' : 'justify-start bg-[var(--border-strong)]/60'
+        )}
+      >
+        <span className="inline-block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-all" />
+      </span>
+    </button>
+  );
 
   return (
     <div className="relative" ref={ref}>
@@ -494,90 +540,177 @@ export function TaskDisplayPopover({
       <AnimatePresence>
         {open && (
           <motion.div
+            role="dialog"
+            aria-label={t('tasksModule.display.title')}
             initial={{ opacity: 0, y: 4, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
             transition={{ duration: 0.13 }}
-            className="popover-surface absolute end-0 top-full z-40 mt-1.5 w-60 rounded-xl p-3 space-y-3"
+            className="popover-surface absolute end-0 top-full z-40 mt-1.5 w-[296px] space-y-3 rounded-2xl p-3.5"
           >
-            <div className="text-[12px] font-semibold text-[var(--ink-primary)]">
-              {t('tasksModule.display.title')}
+            {/* Segmented List / Board toggle */}
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-subtle)] p-1">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => onChange({ ...options, viewMode: 'list' })}
+                className={cn(
+                  'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition',
+                  viewMode === 'list'
+                    ? 'bg-[var(--surface-card)] text-[var(--ink-primary)] shadow-sm'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>{t('tasksModule.display.viewList')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'board'}
+                onClick={() => onChange({ ...options, viewMode: 'board' })}
+                className={cn(
+                  'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition',
+                  viewMode === 'board'
+                    ? 'bg-[var(--surface-card)] text-[var(--ink-primary)] shadow-sm'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>{t('tasksModule.display.viewBoard')}</span>
+              </button>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[12px] text-[var(--ink-muted)]">
-                {t('tasksModule.display.groupBy')}
+            {/* Grouping / Sub-grouping / Ordering inline rows */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[12.5px] text-[var(--ink-secondary)]">
+                  {t('tasksModule.display.groupBy')}
+                </label>
+                <select
+                  aria-label={t('tasksModule.display.groupBy')}
+                  value={options.groupBy}
+                  onChange={(e) =>
+                    onChange({
+                      ...options,
+                      groupBy: e.target.value as TaskDisplayOptions['groupBy'],
+                    })
+                  }
+                  className="h-7 w-[142px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
+                >
+                  <option value="status">{t('tasksModule.display.groupStatus')}</option>
+                  <option value="priority">{t('tasksModule.display.groupPriority')}</option>
+                  <option value="agent">{t('tasksModule.display.groupAgent')}</option>
+                  <option value="none">{t('tasksModule.display.groupNone')}</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[12.5px] text-[var(--ink-secondary)]">
+                  {t('tasksModule.display.subGroupBy')}
+                </label>
+                <select
+                  aria-label={t('tasksModule.display.subGroupBy')}
+                  value={subGroupBy}
+                  onChange={(e) =>
+                    onChange({
+                      ...options,
+                      subGroupBy: e.target.value as TaskDisplayOptions['groupBy'],
+                    })
+                  }
+                  className="h-7 w-[142px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
+                >
+                  <option value="none">{t('tasksModule.display.groupNone')}</option>
+                  <option value="status">{t('tasksModule.display.groupStatus')}</option>
+                  <option value="priority">{t('tasksModule.display.groupPriority')}</option>
+                  <option value="agent">{t('tasksModule.display.groupAgent')}</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[12.5px] text-[var(--ink-secondary)]">
+                  {t('tasksModule.display.sortBy')}
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={t('tasksModule.display.sortDirectionAria')}
+                    onClick={() =>
+                      onChange({
+                        ...options,
+                        sortDirection: sortDirection === 'asc' ? 'desc' : 'asc',
+                      })
+                    }
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <SortDirIcon className="h-3.5 w-3.5" />
+                  </button>
+                  <select
+                    aria-label={t('tasksModule.display.sortBy')}
+                    value={options.sortBy === 'newest' ? 'updated_at' : options.sortBy === 'oldest' ? 'created_at' : options.sortBy}
+                    onChange={(e) =>
+                      onChange({
+                        ...options,
+                        sortBy: e.target.value as TaskDisplayOptions['sortBy'],
+                      })
+                    }
+                    className="h-7 w-[112px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
+                  >
+                    <option value="updated_at">{t('tasksModule.display.sortUpdatedAt')}</option>
+                    <option value="created_at">{t('tasksModule.display.sortCreatedAt')}</option>
+                    <option value="priority">{t('tasksModule.display.sortPriority')}</option>
+                    <option value="title">{t('tasksModule.display.sortTitle')}</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Recency switch */}
+            {renderSwitch(
+              t('tasksModule.display.sortCompletedByRecency'),
+              sortCompletedByRecency,
+              (next) => onChange({ ...options, sortCompletedByRecency: next })
+            )}
+
+            {/* Completed & canceled range */}
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[12.5px] text-[var(--ink-secondary)]">
+                {t('tasksModule.display.completedCanceled')}
               </label>
               <select
-                value={options.groupBy}
-                onChange={(e) =>
+                aria-label={t('tasksModule.display.completedCanceled')}
+                value={completedCanceledRange}
+                onChange={(e) => {
+                  const nextRange = e.target.value as NonNullable<
+                    TaskDisplayOptions['completedCanceledRange']
+                  >;
                   onChange({
                     ...options,
-                    groupBy: e.target.value as TaskDisplayOptions['groupBy'],
-                  })
-                }
-                className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
+                    completedCanceledRange: nextRange,
+                    showCompleted: nextRange !== 'none',
+                  });
+                }}
+                className="h-7 w-[108px] rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
               >
-                <option value="status">{t('tasksModule.display.groupStatus')}</option>
-                <option value="priority">{t('tasksModule.display.groupPriority')}</option>
-                <option value="none">{t('tasksModule.display.groupNone')}</option>
+                <option value="none">{t('tasksModule.display.rangeNone')}</option>
+                <option value="day">{t('tasksModule.display.rangeDay')}</option>
+                <option value="week">{t('tasksModule.display.rangeWeek')}</option>
+                <option value="month">{t('tasksModule.display.rangeMonth')}</option>
+                <option value="all">{t('tasksModule.display.rangeAll')}</option>
               </select>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[12px] text-[var(--ink-muted)]">
-                {t('tasksModule.display.sortBy')}
-              </label>
-              <select
-                value={options.sortBy}
-                onChange={(e) =>
-                  onChange({
-                    ...options,
-                    sortBy: e.target.value as TaskDisplayOptions['sortBy'],
-                  })
-                }
-                className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2 text-[12.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-              >
-                <option value="newest">{t('tasksModule.display.sortNewest')}</option>
-                <option value="oldest">{t('tasksModule.display.sortOldest')}</option>
-                <option value="priority">{t('tasksModule.display.sortPriority')}</option>
-              </select>
-            </div>
-
-            <div className="space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
-              <label className="flex cursor-pointer items-center justify-between text-[12.5px] text-[var(--ink-secondary)]">
-                <span>{t('tasksModule.display.showEmptyGroups')}</span>
-                <input
-                  type="checkbox"
-                  checked={options.showEmptyGroups}
-                  onChange={(e) =>
-                    onChange({ ...options, showEmptyGroups: e.target.checked })
-                  }
-                  className="h-4 w-4 accent-[#FF6700]"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between text-[12.5px] text-[var(--ink-secondary)]">
-                <span>{t('tasksModule.display.showCompleted')}</span>
-                <input
-                  type="checkbox"
-                  checked={options.showCompleted}
-                  onChange={(e) =>
-                    onChange({ ...options, showCompleted: e.target.checked })
-                  }
-                  className="h-4 w-4 accent-[#FF6700]"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between text-[12.5px] text-[var(--ink-secondary)]">
-                <span>{t('tasksModule.display.compactRows')}</span>
-                <input
-                  type="checkbox"
-                  checked={options.compactRows}
-                  onChange={(e) =>
-                    onChange({ ...options, compactRows: e.target.checked })
-                  }
-                  className="h-4 w-4 accent-[#FF6700]"
-                />
-              </label>
+            {/* Bottom toggles */}
+            <div className="space-y-1.5 pt-0.5">
+              {renderSwitch(
+                t('tasksModule.display.showArchived'),
+                showArchived,
+                (next) => onChange({ ...options, showArchived: next })
+              )}
+              {renderSwitch(
+                t('tasksModule.display.showSubTasks'),
+                showSubTasks,
+                (next) => onChange({ ...options, showSubTasks: next })
+              )}
             </div>
           </motion.div>
         )}
@@ -585,3 +718,4 @@ export function TaskDisplayPopover({
     </div>
   );
 }
+

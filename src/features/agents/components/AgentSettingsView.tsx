@@ -45,6 +45,9 @@ import { AgentInstructionTab } from './AgentInstructionTab';
 import { AgentKnowledgeBaseTab } from './AgentKnowledgeBaseTab';
 import { AgentEngineTab } from './AgentEngineTab';
 import { AgentToolsTab } from './AgentToolsTab';
+import { AgentCredentialsTab } from './AgentCredentialsTab';
+import { AgentImBotsTab } from './AgentImBotsTab';
+import { AgentStatisticsTab } from './AgentStatisticsTab';
 
 interface AgentSettingsViewProps {
   agent: Agent;
@@ -420,7 +423,9 @@ export function AgentSettingsView({
             activeTab === 'profile' ||
               activeTab === 'instruction' ||
               activeTab === 'knowledge-base' ||
-              activeTab === 'engine'
+              activeTab === 'engine' ||
+              activeTab === 'credentials' ||
+              activeTab === 'im-bots'
               ? 'h-[50px]'
               : 'h-[28px] lg:h-[18px]'
           )}
@@ -439,19 +444,23 @@ export function AgentSettingsView({
           {activeTab === 'profile' ||
           activeTab === 'instruction' ||
           activeTab === 'knowledge-base' ||
-          activeTab === 'engine' ? (
+          activeTab === 'engine' ||
+          activeTab === 'credentials' ||
+          activeTab === 'im-bots' ? (
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(handleSlug).catch(() => {});
-                onNotify(isAr ? 'تم نسخ معرّف الوكيل' : 'Agent handle copied');
-              }}
-              aria-label={isAr ? 'مشاركة الملف التعريفي' : 'Share profile'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
-            >
-              <Share2 className="h-[15px] w-[15px]" strokeWidth={1.75} />
-            </button>
+            {activeTab !== 'im-bots' && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(handleSlug).catch(() => {});
+                  onNotify(isAr ? 'تم نسخ معرّف الوكيل' : 'Agent handle copied');
+                }}
+                aria-label={isAr ? 'مشاركة الملف التعريفي' : 'Share profile'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <Share2 className="h-[15px] w-[15px]" strokeWidth={1.75} />
+              </button>
+            )}
 
             <div className="relative" ref={moreRef}>
               <button
@@ -517,21 +526,23 @@ export function AgentSettingsView({
               </AnimatePresence>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'instruction') {
-                  setBuilderOpen(true);
-                } else {
-                  setActiveTab('instruction');
-                  setBuilderOpen(true);
-                }
-              }}
-              aria-label={isAr ? 'مساعد بناء الوكيل' : 'Agent builder'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
-            >
-              <Sparkles className="h-[15px] w-[15px]" strokeWidth={1.75} />
-            </button>
+            {activeTab !== 'im-bots' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'instruction') {
+                    setBuilderOpen(true);
+                  } else {
+                    setActiveTab('instruction');
+                    setBuilderOpen(true);
+                  }
+                }}
+                aria-label={isAr ? 'مساعد بناء الوكيل' : 'Agent builder'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <Sparkles className="h-[15px] w-[15px]" strokeWidth={1.75} />
+              </button>
+            )}
           </div>
           ) : null}
         </header>
@@ -819,6 +830,26 @@ export function AgentSettingsView({
               isAr={isAr}
               onUpdateAgent={onUpdateAgent}
               onNotify={onNotify}
+            />
+          ) : activeTab === 'credentials' ? (
+            <AgentCredentialsTab
+              agent={agent}
+              isAr={isAr}
+              onUpdateAgent={onUpdateAgent}
+              onNotify={onNotify}
+            />
+          ) : activeTab === 'im-bots' ? (
+            <AgentImBotsTab
+              agent={agent}
+              isAr={isAr}
+              onUpdateAgent={onUpdateAgent}
+              onNotify={onNotify}
+            />
+          ) : activeTab === 'statistics' ? (
+            <AgentStatisticsTab
+              agent={agent}
+              conversations={conversations}
+              isAr={isAr}
             />
           ) : (
             <div className="mx-auto max-w-[760px] pt-6">

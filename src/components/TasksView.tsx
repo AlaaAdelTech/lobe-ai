@@ -4,14 +4,17 @@
  * inline composer, nested multi-facet filter menu, and Arabic (RTL) / English (LTR) support via i18next.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Calendar,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   List,
+  MoreHorizontal,
   PanelRightOpen,
   Plus,
   Search,
@@ -94,19 +97,50 @@ export function TasksView() {
   const [composerDefaultStatus, setComposerDefaultStatus] = useState<WorkTaskStatus>('backlog');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [openStatusRowId, setOpenStatusRowId] = useState<string | null>(null);
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
 
   const composerInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (!openStatusRowId && !openRowMenuId) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpenStatusRowId(null);
+        setOpenRowMenuId(null);
+      }
+    }
+    function onPointerDown(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-task-row-menu]')) {
+        setOpenStatusRowId(null);
+        setOpenRowMenuId(null);
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [openStatusRowId, openRowMenuId]);
+
   const filteredTasks = filterWorkTasks(workTasks, filters, {
     showCompleted: taskDisplayOptions.showCompleted,
+    completedCanceledRange: taskDisplayOptions.completedCanceledRange,
   });
 
   const groupedTasks = groupWorkTasks(
     filteredTasks,
     taskDisplayOptions.groupBy,
     taskDisplayOptions.sortBy,
-    taskDisplayOptions.showEmptyGroups
+    taskDisplayOptions.showEmptyGroups,
+    {
+      sortDirection: taskDisplayOptions.sortDirection,
+      sortCompletedByRecency: taskDisplayOptions.sortCompletedByRecency,
+    }
   );
+  const viewMode = taskDisplayOptions.viewMode ?? 'list';
 
   const activeFilterCount = countActiveTaskFilters(filters);
   const CollapseClosedChevron = isRtl ? ChevronLeft : ChevronRight;
@@ -138,6 +172,10 @@ export function TasksView() {
     if (groupKey === 'all') return t('tasksModule.tabs.tasks');
     if (taskDisplayOptions.groupBy === 'priority') {
       return t(`tasksModule.priorities.${groupKey}`);
+    }
+    if (taskDisplayOptions.groupBy === 'agent') {
+      if (groupKey === '__unassigned__') return t('tasksModule.pickers.unassigned');
+      return agents.find((a) => a.id === groupKey)?.name ?? groupKey;
     }
     return t(`tasksModule.statuses.${groupKey}`);
   };
@@ -263,6 +301,19 @@ export function TasksView() {
               isRtl={isRtl}
             />
 
+            {/* Quick-add task button */}
+            {activeTab === 'tasks' && (
+              <button
+                type="button"
+                onClick={() => quickAddToStatus(composerDefaultStatus)}
+                aria-label={t('tasksModule.row.quickAddAria')}
+                title={t('tasksModule.row.quickAddAria')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <Plus className="h-4 w-4" strokeWidth={1.85} />
+              </button>
+            )}
+
             {/* Display Sliders Popover */}
             <TaskDisplayPopover
               options={taskDisplayOptions}
@@ -347,6 +398,101 @@ export function TasksView() {
                       : t('tasksModule.empty.description')}
                   </p>
                 </div>
+              ) : viewMode === 'board' ? (
+                <div className="flex gap-3 overflow-x-auto pb-6">
+                  {groupedTasks.map((group) => {
+                    const isStatusGrouping = taskDisplayOptions.groupBy === 'status';
+                    return (
+                      <section
+                        key={group.groupKey}
+                        className="flex w-[276px] shrink-0 flex-col gap-2 rounded-xl bg-[var(--surface-subtle)] p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <div className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-[var(--ink-primary)]">
+                            {isStatusGrouping && (
+                              <TaskStatusIcon
+                                status={group.groupKey as WorkTaskStatus}
+                                className="h-3.5 w-3.5"
+                              />
+                            )}
+                            {taskDisplayOptions.groupBy === 'priority' && (
+                              <TaskPriorityIcon
+                                priority={group.groupKey as 'none' | 'urgent' | 'high' | 'normal' | 'low'}
+                              />
+                            )}
+                            <span className="truncate">{getGroupLabel(group.groupKey)}</span>
+                            <span className="text-[12px] font-normal text-[var(--ink-muted)] tabular-nums">
+                              {group.items.length}
+                            </span>
+                          </div>
+                          {isStatusGrouping && (
+                            <button
+                              type="button"
+                              onClick={() => quickAddToStatus(group.groupKey as WorkTaskStatus)}
+                              aria-label={t('tasksModule.composer.quickAddInGroup', {
+                                status: getGroupLabel(group.groupKey),
+                              })}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          {group.items.map((task) => {
+                            const agent = agents.find((a) => a.id === task.agentId) ?? null;
+                            const shortDate = formatShortTaskDate(task.createdAt, locale);
+                            return (
+                              <article
+                                key={task.id}
+                                className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3 shadow-[0_1px_2px_rgba(20,18,14,0.03)]"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1.5 font-mono text-[11.5px] text-[var(--ink-muted)] tabular-nums">
+                                    <TaskStatusIcon status={task.status} className="h-3.5 w-3.5" />
+                                    {task.key}
+                                  </span>
+                                  {task.priority !== 'none' && (
+                                    <TaskPriorityIcon priority={task.priority} />
+                                  )}
+                                </div>
+                                <div className="text-[13px] font-medium leading-snug text-[var(--ink-primary)]">
+                                  {task.title}
+                                </div>
+                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                  <div className="flex flex-wrap gap-1">
+                                    {task.labels.slice(0, 2).map((lbl) => (
+                                      <span
+                                        key={lbl}
+                                        className="rounded-md bg-[var(--surface-active)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]"
+                                      >
+                                        {lbl}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {agent && (
+                                      <span
+                                        title={agent.name}
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+                                        style={{ backgroundColor: agent.color }}
+                                      >
+                                        {agent.name.slice(0, 1).toUpperCase()}
+                                      </span>
+                                    )}
+                                    <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                                      {shortDate}
+                                    </span>
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="space-y-3 pb-6">
                   {groupedTasks.map((group) => {
@@ -416,17 +562,102 @@ export function TasksView() {
                                   )}
                                 >
                                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                    <TaskPriorityIcon priority={task.priority} />
-
-                                    {/* Interactive status picker */}
-                                    <div className="relative">
+                                    <div className="relative" data-task-row-menu>
                                       <button
                                         type="button"
-                                        onClick={() =>
+                                        onClick={() => {
+                                          setOpenStatusRowId(null);
+                                          setOpenRowMenuId((curr) =>
+                                            curr === task.id ? null : task.id
+                                          );
+                                        }}
+                                        aria-label={t('tasksModule.row.optionsAria', {
+                                          title: task.title,
+                                        })}
+                                        aria-expanded={openRowMenuId === task.id}
+                                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
+                                      >
+                                        <MoreHorizontal className="h-3.5 w-3.5" />
+                                      </button>
+
+                                      {openRowMenuId === task.id && (
+                                        <div
+                                          role="menu"
+                                          className="popover-surface absolute start-0 top-full z-40 mt-1 w-44 rounded-xl p-1"
+                                        >
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(task.key).catch(() => {});
+                                              setCopiedKeyId(task.id);
+                                              window.setTimeout(() => setCopiedKeyId(null), 1500);
+                                              setOpenRowMenuId(null);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-[var(--ink-primary)] transition hover:bg-[var(--surface-hover)]"
+                                          >
+                                            {copiedKeyId === task.id ? (
+                                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                            ) : (
+                                              <Copy className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                                            )}
+                                            <span>
+                                              {copiedKeyId === task.id
+                                                ? t('tasksModule.row.copiedKey')
+                                                : t('tasksModule.row.copyKey')}
+                                            </span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              addWorkTask({
+                                                title: task.title,
+                                                instruction: task.instruction,
+                                                status: task.status,
+                                                priority: task.priority,
+                                                labels: [...task.labels],
+                                                projectId: task.projectId,
+                                                agentId: task.agentId,
+                                                attachments: [...task.attachments],
+                                              });
+                                              setOpenRowMenuId(null);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-[var(--ink-primary)] transition hover:bg-[var(--surface-hover)]"
+                                          >
+                                            <Plus className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                                            <span>{t('tasksModule.row.duplicate')}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              deleteWorkTask(task.id);
+                                              setOpenRowMenuId(null);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-rose-600 transition hover:bg-rose-500/10"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            <span>{t('tasksModule.row.delete')}</span>
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {task.priority !== 'none' && (
+                                      <TaskPriorityIcon priority={task.priority} />
+                                    )}
+
+                                    {/* Interactive status picker */}
+                                    <div className="relative" data-task-row-menu>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenRowMenuId(null);
                                           setOpenStatusRowId((curr) =>
                                             curr === task.id ? null : task.id
-                                          )
-                                        }
+                                          );
+                                        }}
                                         aria-label={t('tasksModule.row.changeStatusAria', {
                                           title: task.title,
                                         })}

@@ -5,34 +5,58 @@ import {
   buildAgentGreeting,
   buildTokenActivityGrid,
   computeAgentProfileMetrics,
+  computeAgentUsageStatistics,
+  cycleAgentSearchScope,
+  cycleAgentWorkspaceKbSort,
   deriveAgentHandle,
   detectMentionTrigger,
   detectSlashCommandTrigger,
   ENGINE_CATALOG,
   filterAgentsForSwitcher,
+  AGENT_TASK_TEMPLATES,
   filterAgentTopics,
+  filterAgentWorkTasks,
   formatAttachmentBytes,
+  formatUsdCost,
   generateCharacterCardDraft,
+  getAgentTaskTemplateBatch,
   getEngineMeta,
   getExecutionEnvLabel,
   getExecutionModeLabel,
+  getPersonalDeviceLabel,
+  IM_BOT_CHANNELS,
   insertAgentMention,
   INSTRUCTION_SLASH_COMMANDS,
+  isImBotConnected,
   normalizeCharacterCard,
+  normalizeImBotsConfig,
   normalizeKnowledgeConfig,
   parseReplyingTexts,
   pickNextSuggestedAgentName,
   BUILTIN_AGENT_TOOLS,
+  countEnabledAgentCredentials,
   countEnabledAgentTools,
+  filterAgentCredentials,
+  isAgentCredentialEnabled,
   isAgentToolEnabled,
+  normalizeCredentialsConfig,
   normalizeToolsConfig,
+  parseCredentialsErrorFlag,
   resolveAgentEngineId,
+  resolveAgentWorkspaceKbItems,
   searchAgentRecords,
+  setAllAgentCredentialsEnabled,
   setAllAgentToolsEnabled,
+  shouldShowPersonalDeviceBanner,
+  sortAgentWorkspaceKbItems,
   SUGGESTED_AGENT_NAMES,
   suggestSpeakingLine,
+  toggleAgentCredential,
   toggleAgentTool,
+  toggleImBotConnection,
   toggleKnowledgeBaseEnabled,
+  validateWebhookCallbackUrl,
+  WORKSPACE_AGENT_CREDENTIALS,
 } from './agentsLogic';
 import type { Agent, Conversation } from '../../types/workspace';
 
@@ -324,3 +348,491 @@ test('built-in agent tools catalog and toggling helpers behave deterministically
   assert.deepEqual(normalized.disabledToolIds, ['memory']);
   assert.deepEqual(normalized.memoryConfig, { maxItems: 100, autoSave: false });
 });
+
+test('workspace credentials catalog and opt-out toggling helpers behave deterministically', () => {
+  const total = WORKSPACE_AGENT_CREDENTIALS.length;
+  assert.ok(total >= 4);
+  const uniqueIds = new Set(WORKSPACE_AGENT_CREDENTIALS.map((cred) => cred.id));
+  assert.equal(uniqueIds.size, total);
+
+  // All credentials default to ON
+  assert.equal(countEnabledAgentCredentials(undefined), total);
+  assert.equal(isAgentCredentialEnabled(undefined, 'google-workspace'), true);
+  assert.equal(isAgentCredentialEnabled(undefined, 'unknown-cred'), false);
+
+  // Toggle single credential OFF and back ON
+  const disabledOne = toggleAgentCredential(undefined, 'github-app');
+  assert.equal(countEnabledAgentCredentials(disabledOne), total - 1);
+  assert.equal(isAgentCredentialEnabled(disabledOne, 'github-app'), false);
+  assert.equal(isAgentCredentialEnabled(disabledOne, 'google-workspace'), true);
+
+  const filteredOff = filterAgentCredentials(WORKSPACE_AGENT_CREDENTIALS, disabledOne, '', 'off');
+  assert.deepEqual(
+    filteredOff.map((c) => c.id),
+    ['github-app']
+  );
+
+  const filteredQuery = filterAgentCredentials(WORKSPACE_AGENT_CREDENTIALS, disabledOne, 'slack', 'all');
+  assert.deepEqual(
+    filteredQuery.map((c) => c.id),
+    ['slack-workspace']
+  );
+
+  const reEnabled = toggleAgentCredential(disabledOne, 'github-app');
+  assert.equal(countEnabledAgentCredentials(reEnabled), total);
+
+  // Bulk disable / enable
+  const allOff = setAllAgentCredentialsEnabled(reEnabled, false);
+  assert.equal(countEnabledAgentCredentials(allOff), 0);
+  const allOn = setAllAgentCredentialsEnabled(allOff, true);
+  assert.equal(countEnabledAgentCredentials(allOn), total);
+
+  // Normalization deduplicates and drops stale IDs
+  const normalized = normalizeCredentialsConfig({
+    disabledCredentialIds: ['github-app', 'github-app', 'stale-cred'],
+  });
+  assert.deepEqual(normalized.disabledCredentialIds, ['github-app']);
+
+  // Query flag helper
+  assert.equal(parseCredentialsErrorFlag('?credentialsError=1'), true);
+  assert.equal(parseCredentialsErrorFlag('?credentialsError=0'), false);
+  assert.equal(parseCredentialsErrorFlag(''), false);
+});
+
+test('IM bots catalog, connection toggling, banner visibility, and webhook validation work cleanly', () => {
+  assert.equal(IM_BOT_CHANNELS.length, 13);
+  const comingSoonIds = IM_BOT_CHANNELS.filter((c) => c.comingSoon).map((c) => c.id);
+  assert.deepEqual(comingSoonIds, ['whatsapp', 'imessage']);
+
+  // Normalization drops comingSoon and unknown IDs and deduplicates
+  const normalized = normalizeImBotsConfig({
+    connectedChannelIds: ['discord', 'discord', 'whatsapp', 'unknown'],
+    webhookUrl: '  https://example.com/hook  ',
+  });
+  assert.deepEqual(normalized.connectedChannelIds, ['discord']);
+  assert.equal(normalized.webhookUrl, 'https://example.com/hook');
+
+  // Toggle connect / disconnect
+  const connected = toggleImBotConnection(undefined, 'telegram', true);
+  assert.equal(isImBotConnected(connected, 'telegram'), true);
+  assert.equal(isImBotConnected(connected, 'whatsapp'), false);
+  const ignoredComingSoon = toggleImBotConnection(connected, 'imessage', true);
+  assert.deepEqual(ignoredComingSoon.connectedChannelIds, ['telegram']);
+  const disconnected = toggleImBotConnection(connected, 'telegram', false);
+  assert.equal(isImBotConnected(disconnected, 'telegram'), false);
+
+  // Personal device warning banner
+  assert.equal(shouldShowPersonalDeviceBanner(undefined), true);
+  assert.equal(shouldShowPersonalDeviceBanner('auto'), true);
+  assert.equal(shouldShowPersonalDeviceBanner('local'), true);
+  assert.equal(shouldShowPersonalDeviceBanner('cloud'), false);
+  assert.equal(getPersonalDeviceLabel('auto', false), 'Auto-select device');
+
+  // Webhook URL validation
+  assert.equal(validateWebhookCallbackUrl('https://bot.zinok.app/hook').valid, true);
+  assert.equal(validateWebhookCallbackUrl('javascript:alert(1)').valid, false);
+  assert.equal(validateWebhookCallbackUrl('').valid, false);
+});
+
+test('computeAgentUsageStatistics scopes by agent, range, dimension, and model cleanly', () => {
+  const now = new Date('2026-12-29T12:00:00Z');
+  const convs: Conversation[] = [
+    {
+      id: 'c-in-range',
+      title: 'Stats test',
+      agentId: 'axoz',
+      modelId: 'deepseek-v4.1-flash',
+      folderId: null,
+      targetId: 'cloud',
+      updatedAt: '2026-12-28T10:00:00Z',
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          content: 'a'.repeat(400),
+          timestamp: '2026-12-28T10:00:00Z',
+          modelId: 'deepseek-v4.1-flash',
+          agentId: 'axoz',
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          content: 'b'.repeat(800),
+          timestamp: '2026-12-28T10:01:00Z',
+          modelId: 'deepseek-v4.1-flash',
+          agentId: 'axoz',
+        },
+        {
+          id: 'm3',
+          role: 'assistant',
+          content: 'c'.repeat(400),
+          timestamp: '2026-12-10T10:00:00Z',
+          modelId: 'claude-3.7-sonnet',
+          agentId: 'axoz',
+        },
+      ],
+    },
+    {
+      id: 'c-other-agent',
+      title: 'Other',
+      agentId: 'writer',
+      modelId: 'glm-5.2',
+      folderId: null,
+      targetId: 'cloud',
+      updatedAt: '2026-12-28T10:00:00Z',
+      messages: [
+        {
+          id: 'm4',
+          role: 'assistant',
+          content: 'x'.repeat(2000),
+          timestamp: '2026-12-28T10:00:00Z',
+          modelId: 'glm-5.2',
+          agentId: 'writer',
+        },
+      ],
+    },
+  ];
+
+  // Empty agent returns zeroed KPIs and empty arrays
+  const emptyStats = computeAgentUsageStatistics({
+    agentId: 'missing',
+    conversations: convs,
+    dimension: 'day',
+    rangeDays: 30,
+    now,
+  });
+  assert.equal(emptyStats.hasData, false);
+  assert.equal(emptyStats.totalTokens, 0);
+  assert.equal(emptyStats.series.length, 0);
+  assert.equal(emptyStats.byModel.length, 0);
+
+  // 7d excludes Dec 10 message and ignores writer agent
+  const weekStats = computeAgentUsageStatistics({
+    agentId: 'axoz',
+    conversations: convs,
+    dimension: 'day',
+    rangeDays: 7,
+    now,
+  });
+  assert.equal(weekStats.hasData, true);
+  assert.equal(weekStats.inputTokens, 100);
+  assert.equal(weekStats.outputTokens, 200);
+  assert.equal(weekStats.totalTokens, 300);
+  assert.equal(weekStats.series.length, 7);
+  assert.equal(weekStats.byModel.length, 1);
+  assert.equal(weekStats.byModel[0].modelId, 'deepseek-v4.1-flash');
+
+  // 30d includes both models and week dimension buckets cleanly
+  const monthWeekly = computeAgentUsageStatistics({
+    agentId: 'axoz',
+    conversations: convs,
+    dimension: 'week',
+    rangeDays: 30,
+    now,
+  });
+  assert.equal(monthWeekly.totalTokens, 400);
+  assert.equal(monthWeekly.byModel.length, 2);
+  assert.equal(monthWeekly.byModel[0].modelId, 'claude-3.7-sonnet');
+  assert.ok(monthWeekly.series.length >= 4 && monthWeekly.series.length <= 6);
+
+  // Cost formatting
+  assert.equal(formatUsdCost(0), '$0.00');
+  assert.equal(formatUsdCost(0.0015), '$0.0015');
+  assert.equal(formatUsdCost(2.5), '$2.50');
+});
+
+test('searchAgentRecords supports time range, sort order, workspace scope toggle, and Tab cycling', () => {
+  assert.equal(cycleAgentSearchScope('all'), 'topic');
+  assert.equal(cycleAgentSearchScope('topic'), 'message');
+  assert.equal(cycleAgentSearchScope('goal'), 'all');
+
+  const nowMs = Date.parse('2026-12-29T12:00:00Z');
+  const convs: Conversation[] = [
+    {
+      id: 't-old',
+      title: 'Old Alpha Topic',
+      agentId: 'atlas',
+      modelId: 'deepseek-v4.1-flash',
+      folderId: null,
+      targetId: 'cloud',
+      updatedAt: '2026-11-01T10:00:00Z',
+      messages: [],
+    },
+    {
+      id: 't-new',
+      title: 'Recent Alpha Topic',
+      agentId: 'atlas',
+      modelId: 'deepseek-v4.1-flash',
+      folderId: null,
+      targetId: 'cloud',
+      updatedAt: '2026-12-28T10:00:00Z',
+      messages: [],
+    },
+    {
+      id: 't-other',
+      title: 'Other Agent Alpha Topic',
+      agentId: 'writer',
+      modelId: 'deepseek-v4.1-flash',
+      folderId: null,
+      targetId: 'cloud',
+      updatedAt: '2026-12-29T09:00:00Z',
+      messages: [],
+    },
+  ];
+
+  // Scoped newest first
+  const scopedNewest = searchAgentRecords({
+    agentId: 'atlas',
+    conversations: convs,
+    tasks: [],
+    workTasks: [],
+    goals: [],
+    query: 'alpha',
+    scope: 'topic',
+    scopedToAgent: true,
+    timeRange: 'all',
+    sortOrder: 'newest',
+    nowMs,
+  });
+  assert.deepEqual(
+    scopedNewest.map((r) => r.targetId),
+    ['t-new', 't-old']
+  );
+
+  // Scoped oldest first
+  const scopedOldest = searchAgentRecords({
+    agentId: 'atlas',
+    conversations: convs,
+    tasks: [],
+    workTasks: [],
+    goals: [],
+    query: 'alpha',
+    scope: 'topic',
+    scopedToAgent: true,
+    timeRange: 'all',
+    sortOrder: 'oldest',
+    nowMs,
+  });
+  assert.deepEqual(
+    scopedOldest.map((r) => r.targetId),
+    ['t-old', 't-new']
+  );
+
+  // Time range filter excludes old topic
+  const recentOnly = searchAgentRecords({
+    agentId: 'atlas',
+    conversations: convs,
+    tasks: [],
+    workTasks: [],
+    goals: [],
+    query: 'alpha',
+    scope: 'topic',
+    scopedToAgent: true,
+    timeRange: '7d',
+    sortOrder: 'newest',
+    nowMs,
+  });
+  assert.deepEqual(
+    recentOnly.map((r) => r.targetId),
+    ['t-new']
+  );
+
+  // Unscoped includes other agent topics too
+  const unscoped = searchAgentRecords({
+    agentId: 'atlas',
+    conversations: convs,
+    tasks: [],
+    workTasks: [],
+    goals: [],
+    query: 'alpha',
+    scope: 'topic',
+    scopedToAgent: false,
+    timeRange: 'all',
+    sortOrder: 'newest',
+    nowMs,
+  });
+  assert.deepEqual(
+    unscoped.map((r) => r.targetId),
+    ['t-other', 't-new', 't-old']
+  );
+});
+
+test('getAgentTaskTemplateBatch cycles 6-card batches and filterAgentWorkTasks scopes strictly by agent', () => {
+  assert.equal(AGENT_TASK_TEMPLATES.length, 12);
+  const firstBatch = getAgentTaskTemplateBatch(0);
+  const secondBatch = getAgentTaskTemplateBatch(1);
+  const wrappedBatch = getAgentTaskTemplateBatch(2);
+  assert.equal(firstBatch.length, 6);
+  assert.equal(secondBatch.length, 6);
+  assert.equal(firstBatch[0].id, 'tpl-morning-ritual');
+  assert.notEqual(firstBatch[0].id, secondBatch[0].id);
+  assert.equal(wrappedBatch[0].id, firstBatch[0].id);
+
+  const sampleTasks = [
+    {
+      id: 'w1',
+      key: 'TSK-1',
+      title: 'Draft launch brief',
+      instruction: 'Prepare Q1 launch brief',
+      status: 'backlog' as const,
+      priority: 'high' as const,
+      labels: ['launch'],
+      projectId: null,
+      agentId: 'atlas',
+      assigneeId: null,
+      creatorId: 'user',
+      dueDate: null,
+      attachments: [],
+      createdAt: '2026-12-28T10:00:00Z',
+    },
+    {
+      id: 'w2',
+      key: 'TSK-2',
+      title: 'Done report',
+      instruction: 'Archive weekly report',
+      status: 'completed' as const,
+      priority: 'none' as const,
+      labels: [],
+      projectId: null,
+      agentId: 'atlas',
+      assigneeId: null,
+      creatorId: 'user',
+      dueDate: null,
+      attachments: [],
+      createdAt: '2026-12-27T10:00:00Z',
+    },
+    {
+      id: 'w3',
+      key: 'TSK-3',
+      title: 'Other agent task',
+      instruction: 'Ignore me',
+      status: 'backlog' as const,
+      priority: 'none' as const,
+      labels: [],
+      projectId: null,
+      agentId: 'writer',
+      assigneeId: null,
+      creatorId: 'user',
+      dueDate: null,
+      attachments: [],
+      createdAt: '2026-12-28T10:00:00Z',
+    },
+  ];
+
+  assert.deepEqual(
+    filterAgentWorkTasks(sampleTasks, 'atlas').map((t) => t.id),
+    ['w1', 'w2']
+  );
+  assert.deepEqual(
+    filterAgentWorkTasks(sampleTasks, 'atlas', { showCompleted: false }).map((t) => t.id),
+    ['w1']
+  );
+  assert.deepEqual(
+    filterAgentWorkTasks(sampleTasks, 'atlas', { query: 'launch' }).map((t) => t.id),
+    ['w1']
+  );
+});
+
+test('workspace knowledge base helpers filter active agent KBs and sort cleanly', () => {
+  const agent = {
+    knowledgeConfig: {
+      documentRules: '',
+      attachedKbIds: ['kb-1', 'kb-disabled'],
+      disabledKbIds: ['kb-disabled'],
+      files: [
+        {
+          id: 'file-1',
+          name: 'Architecture.pdf',
+          sizeLabel: '1.2 MB',
+          addedAt: '2026-12-26T10:00:00Z',
+        },
+      ],
+    },
+  };
+
+  const docs = [
+    {
+      id: 'd1',
+      title: 'Beta Guide',
+      content: '',
+      locationLabel: 'KB 1',
+      kbId: 'kb-1',
+      folderId: null,
+      creator: 'Alaa',
+      createdByMe: true,
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-28T10:00:00Z',
+      favorite: false,
+      fullWidth: false,
+      visibility: 'private' as const,
+      views: 0,
+      sizeBytes: 120,
+      orderIndex: 0,
+      versions: [],
+    },
+    {
+      id: 'd2',
+      title: 'Disabled Doc',
+      content: '',
+      locationLabel: 'KB 2',
+      kbId: 'kb-disabled',
+      folderId: null,
+      creator: 'Alaa',
+      createdByMe: true,
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-29T10:00:00Z',
+      favorite: false,
+      fullWidth: false,
+      visibility: 'private' as const,
+      views: 0,
+      sizeBytes: 120,
+      orderIndex: 1,
+      versions: [],
+    },
+    {
+      id: 'd3',
+      title: 'Unattached Doc',
+      content: '',
+      locationLabel: 'My docs',
+      kbId: null,
+      folderId: null,
+      creator: 'Alaa',
+      createdByMe: true,
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-29T12:00:00Z',
+      favorite: false,
+      fullWidth: false,
+      visibility: 'private' as const,
+      views: 0,
+      sizeBytes: 120,
+      orderIndex: 2,
+      versions: [],
+    },
+  ];
+
+  const items = resolveAgentWorkspaceKbItems(agent, docs);
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ['d1', 'file-1']
+  );
+
+  assert.deepEqual(
+    sortAgentWorkspaceKbItems(items, 'newest').map((item) => item.id),
+    ['d1', 'file-1']
+  );
+  assert.deepEqual(
+    sortAgentWorkspaceKbItems(items, 'oldest').map((item) => item.id),
+    ['file-1', 'd1']
+  );
+  assert.deepEqual(
+    sortAgentWorkspaceKbItems(items, 'title').map((item) => item.id),
+    ['file-1', 'd1']
+  );
+
+  assert.equal(cycleAgentWorkspaceKbSort('newest'), 'oldest');
+  assert.equal(cycleAgentWorkspaceKbSort('oldest'), 'title');
+  assert.equal(cycleAgentWorkspaceKbSort('title'), 'newest');
+
+  assert.deepEqual(resolveAgentWorkspaceKbItems({}, docs), []);
+});
+
