@@ -7,10 +7,10 @@ import { AgentView } from './components/AgentView';
 import { TasksView } from './components/TasksView';
 import { LibraryView } from './components/LibraryView';
 import { SkillsView } from './components/SkillsView';
-import { GenerationView } from './components/GenerationView';
 import { InboxView } from './components/InboxView';
 import { MemoryView } from './components/MemoryView';
 import { MarketView } from './components/MarketView';
+import { SettingsView } from './components/SettingsView';
 import { FloatingCornerControls } from './components/FloatingCornerControls';
 import { WorkspaceModals } from './components/WorkspaceModals';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
@@ -149,8 +149,8 @@ export default function App() {
           dir="rtl"
           className="relative flex h-screen w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--ink-primary)]"
         >
-          {/* Main Workspace Sidebar (hidden inside dedicated full-screen Library, Inbox & Agent) */}
-          {activeView !== 'library' && activeView !== 'inbox' && activeView !== 'agent' && <Sidebar />}
+          {/* Main Workspace Sidebar (hidden inside dedicated full-screen Library, Skills, Market, Inbox, Memory, Agent & Settings) */}
+          {activeView !== 'library' && activeView !== 'skills' && activeView !== 'market' && activeView !== 'inbox' && activeView !== 'memory' && activeView !== 'agent' && activeView !== 'settings' && <Sidebar />}
 
           {/* Main Workspace Viewport */}
           <main className="relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--surface-canvas)]">
@@ -168,10 +168,10 @@ export default function App() {
                 {activeView === 'tasks' && <TasksView />}
                 {activeView === 'library' && <LibraryView />}
                 {activeView === 'skills' && <SkillsView />}
-                {activeView === 'generation' && <GenerationView />}
                 {activeView === 'inbox' && <InboxView />}
                 {activeView === 'memory' && <MemoryView />}
                 {activeView === 'market' && <MarketView />}
+                {activeView === 'settings' && <SettingsView />}
               </motion.div>
             </AnimatePresence>
           </main>

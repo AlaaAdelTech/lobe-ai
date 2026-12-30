@@ -5,43 +5,50 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownUp, FilePlus2, FileText, Folder, Upload } from 'lucide-react';
+import { ArrowDownUp, FilePlus2, FileText, Folder, HardDrive, Upload } from 'lucide-react';
 import { cn } from '../../../utils/cn';
-import { formatShortClockOrDate } from '../libraryLogic';
-import type { LibraryDoc } from '../types';
-import { KnowledgeBaseIcon, LibraryAddMenu } from './LibraryPrimitives';
+import { buildLibraryHomeEntries, formatShortClockOrDate } from '../libraryLogic';
+import type { DriveFileItem, LibraryDoc } from '../types';
+import { FileTypeBadge, KnowledgeBaseIcon, LibraryAddMenu } from './LibraryPrimitives';
 import { PixelMosaicLogo } from '../../../components/BrandMarks';
 
 interface LibraryHomeViewProps {
   docs: LibraryDoc[];
+  driveFiles?: DriveFileItem[];
+  currentUserName?: string;
   locale: 'ar' | 'en';
   onNewPage: () => void;
   onUploadFile: () => void;
   onUploadFolder: () => void;
   onNewKb: () => void;
   onOpenDoc: (docId: string) => void;
+  onOpenDrive?: () => void;
 }
 
 export function LibraryHomeView({
   docs,
+  driveFiles = [],
+  currentUserName,
   locale,
   onNewPage,
   onUploadFile,
   onUploadFolder,
   onNewKb,
   onOpenDoc,
+  onOpenDrive,
 }: LibraryHomeViewProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'recent' | 'mine'>('recent');
   const [sortAsc, setSortAsc] = useState(false);
 
-  const visibleDocs = docs
-    .filter((doc) => (tab === 'mine' ? doc.createdByMe : true))
-    .slice()
-    .sort((a, b) => {
-      const diff = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
-      return sortAsc ? diff : -diff;
-    });
+  const visibleEntries = buildLibraryHomeEntries({
+    docs,
+    driveFiles,
+    tab,
+    sortAsc,
+    currentUserName,
+    untitledLabel: t('libraryModule.common.untitled'),
+  });
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--surface-canvas)]">
@@ -194,47 +201,61 @@ export function LibraryHomeView({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]/70">
-              {visibleDocs.length === 0 ? (
+              {visibleEntries.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-[13px] text-[var(--ink-muted)]">
                     {t('libraryModule.home.empty')}
                   </td>
                 </tr>
               ) : (
-                visibleDocs.map((doc) => (
-                  <tr
-                    key={doc.id}
-                    onClick={() => onOpenDoc(doc.id)}
-                    className="cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
-                  >
-                    <td className="py-3 pe-4">
-                      <div className="flex items-center gap-2.5">
-                        <FileText className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                        <span className="truncate font-medium text-[var(--ink-primary)]">
-                          {doc.title}
+                visibleEntries.map((entry) => {
+                  const isDrive = entry.kind === 'drive';
+                  const locationText = isDrive
+                    ? t('libraryModule.common.drive')
+                    : entry.locationLabel;
+                  return (
+                    <tr
+                      key={`${entry.kind}-${entry.id}`}
+                      onClick={() => (isDrive ? onOpenDrive?.() : onOpenDoc(entry.id))}
+                      className="cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                    >
+                      <td className="py-3 pe-4">
+                        <div className="flex items-center gap-2.5">
+                          {isDrive ? (
+                            <FileTypeBadge fileName={entry.title} mimeType={entry.mimeType} />
+                          ) : (
+                            <FileText className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" strokeWidth={1.75} />
+                          )}
+                          <span dir="auto" className="truncate font-medium text-[var(--ink-primary)]">
+                            {entry.title}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 pe-4 text-[var(--ink-secondary)]">
+                        <span className="inline-flex items-center gap-1.5">
+                          {isDrive ? (
+                            <HardDrive className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
+                          ) : (
+                            <Folder className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
+                          )}
+                          <span dir="auto">{locationText}</span>
                         </span>
-                      </div>
-                    </td>
-                    <td className="py-3 pe-4 text-[var(--ink-secondary)]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Folder className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
-                        <span>{doc.locationLabel}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 pe-4">
-                      <span className="inline-flex items-center gap-2 text-[var(--ink-secondary)]">
-                        <PixelMosaicLogo className="h-5 w-5 rounded-full" />
-                        <span>{doc.creator}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 pe-4 text-[var(--ink-secondary)] tabular-nums">
-                      {formatShortClockOrDate(doc.createdAt, locale)}
-                    </td>
-                    <td className="py-3 text-[var(--ink-secondary)] tabular-nums">
-                      {formatShortClockOrDate(doc.updatedAt, locale)}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-3 pe-4">
+                        <span className="inline-flex items-center gap-2 text-[var(--ink-secondary)]">
+                          <PixelMosaicLogo className="h-5 w-5 rounded-full" />
+                          <span dir="auto">{entry.creator}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 pe-4 text-[var(--ink-secondary)] tabular-nums">
+                        {formatShortClockOrDate(entry.createdAt, locale)}
+                      </td>
+                      <td className="py-3 text-[var(--ink-secondary)] tabular-nums">
+                        {formatShortClockOrDate(entry.updatedAt, locale)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

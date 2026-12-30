@@ -76,7 +76,6 @@ export interface PaletteItem {
     | 'theme'
     | 'palette'
     | 'market'
-    | 'generation'
     | 'library'
     | 'pages'
     | 'memory'
@@ -201,15 +200,6 @@ export function buildStaticPaletteCommands(locale: 'ar' | 'en'): PaletteItem[] {
       keywords: 'marketplace store agents integrations plugins سوق متجر تكاملات',
       iconKey: 'market',
       payload: 'market',
-    },
-    {
-      id: 'nav-generation',
-      kind: 'navigate',
-      group: 'navigate',
-      label: isAr ? 'التوليد' : 'Generation',
-      keywords: 'generation image video studio توليد صور فيديو',
-      iconKey: 'generation',
-      payload: 'generation',
     },
     {
       id: 'nav-library',

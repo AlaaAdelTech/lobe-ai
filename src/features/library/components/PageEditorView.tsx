@@ -46,7 +46,12 @@ import { DEFAULT_MODELS } from '../../../data/seedData';
 import type { Agent } from '../../../types/workspace';
 import { cn } from '../../../utils/cn';
 import { AxozLogo, ModelGlyph } from '../../../components/BrandMarks';
-import { exportDocAsFormat, formatShortClockOrDate } from '../libraryLogic';
+import {
+  applySlashSnippetAtCursor,
+  detectSlashTrigger,
+  exportDocAsFormat,
+  formatShortClockOrDate,
+} from '../libraryLogic';
 import { useResizablePane } from '../hooks/useResizablePane';
 import type { DocVisibility, LibraryDoc, PageAgentTopic } from '../types';
 import { ResizablePaneHandle } from './ResizablePaneHandle';
@@ -108,6 +113,7 @@ export function PageEditorView({
 
   // Editor states
   const [slashOpen, setSlashOpen] = useState(false);
+  const [slashTriggerIndex, setSlashTriggerIndex] = useState<number | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
 
   // Page agent states
@@ -123,7 +129,9 @@ export function PageEditorView({
 
   const shareRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastCursorPosRef = useRef<number>(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const agentScrollRef = useRef<HTMLDivElement>(null);
   const agentPickerRef = useRef<HTMLDivElement>(null);
@@ -135,12 +143,23 @@ export function PageEditorView({
     [docTopics, activeTopicId]
   );
 
-  // Sync active topic when switching documents
+  // Sync active topic and focus/select title when opening a fresh blank document
   useEffect(() => {
     setActiveTopicId(docTopics[0]?.id ?? null);
     setSlashOpen(false);
+    setSlashTriggerIndex(null);
     setFindOpen(false);
     setFindQuery('');
+    setSavedFlag(false);
+    const isFreshDefaultDoc =
+      doc.content === '' &&
+      (doc.title.trim() === '' || doc.title === 'Untitled' || doc.title === 'بدون عنوان');
+    if (isFreshDefaultDoc) {
+      requestAnimationFrame(() => {
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+      });
+    }
   }, [doc.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-scroll agent messages to latest
@@ -173,12 +192,16 @@ export function PageEditorView({
     return () => document.removeEventListener('mousedown', onOutside);
   }, []);
 
-  // Keyboard shortcuts: Ctrl/Cmd+] toggles Page agent, Alt+F toggles favorite, Ctrl+F toggles Find in page
+  // Keyboard shortcuts: Ctrl/Cmd+] toggles Page agent, Alt+F toggles favorite, Ctrl/Cmd+F toggles Find in page
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ']') {
         event.preventDefault();
         onDrawerOpenChange(!drawerOpen);
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setFindOpen(true);
       }
       if (event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
@@ -188,6 +211,12 @@ export function PageEditorView({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [doc.id, drawerOpen, onDrawerOpenChange, onToggleFavorite]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
 
   // Resizable & snap-collapsible Page agent drawer
   const { isDragging: isAgentDragging, startResize: startAgentResize, resetWidth: resetAgentWidth } =
@@ -206,8 +235,10 @@ export function PageEditorView({
 
   const markSavedTransient = () => {
     setSavedFlag(true);
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => setSavedFlag(false), 1800);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
   };
 
   const handleTitleChange = (value: string) => {
@@ -215,19 +246,36 @@ export function PageEditorView({
     markSavedTransient();
   };
 
-  const handleContentChange = (value: string) => {
+  const handleContentChange = (value: string, cursorPos?: number) => {
+    const safeCursor = cursorPos ?? value.length;
+    lastCursorPosRef.current = safeCursor;
     onUpdateDoc(doc.id, { content: value });
     markSavedTransient();
-    if (value.endsWith('/')) {
+    const triggerIdx = detectSlashTrigger(value, safeCursor);
+    if (triggerIdx >= 0) {
+      setSlashTriggerIndex(triggerIdx);
       setSlashOpen(true);
-    } else if (slashOpen && !value.includes('/')) {
+    } else if (slashOpen) {
       setSlashOpen(false);
+      setSlashTriggerIndex(null);
     }
   };
 
   const applySlashCommand = (snippet: string, isAiAction?: 'continue' | 'summarize') => {
+    const activeTrigger = slashTriggerIndex;
+    const cursorPos = lastCursorPosRef.current;
     setSlashOpen(false);
-    const cleaned = doc.content.endsWith('/') ? doc.content.slice(0, -1) : doc.content;
+    setSlashTriggerIndex(null);
+
+    const stripped =
+      activeTrigger !== null
+        ? applySlashSnippetAtCursor({
+            text: doc.content,
+            triggerIndex: activeTrigger,
+            cursorPos,
+            snippet: '',
+          }).nextText
+        : doc.content;
 
     if (isAiAction === 'continue') {
       onDrawerOpenChange(true);
@@ -236,11 +284,11 @@ export function PageEditorView({
         topicId: activeTopic?.id ?? null,
         prompt:
           locale === 'ar'
-            ? `أكمل كتابة هذا المستند بعنوان "${doc.title || 'بدون عنوان'}" بأسلوب واضح ومرتب.`
-            : `Continue writing this document titled "${doc.title || 'Untitled'}" cleanly.`,
+            ? `أكمل كتابة هذا المستند بعنوان "${doc.title.trim() || 'بدون عنوان'}" بأسلوب واضح ومرتب.`
+            : `Continue writing this document titled "${doc.title.trim() || 'Untitled'}" cleanly.`,
         locale,
       });
-      onUpdateDoc(doc.id, { content: cleaned });
+      onUpdateDoc(doc.id, { content: stripped });
       return;
     }
 
@@ -255,14 +303,25 @@ export function PageEditorView({
             : 'Summarize this page in 5 concise bullet points.',
         locale,
       });
-      onUpdateDoc(doc.id, { content: cleaned });
+      onUpdateDoc(doc.id, { content: stripped });
       return;
     }
 
-    const prefix = cleaned && !cleaned.endsWith('\n') ? '\n' : '';
-    onUpdateDoc(doc.id, { content: `${cleaned}${prefix}${snippet}` });
+    const { nextText, nextCursor } = applySlashSnippetAtCursor({
+      text: doc.content,
+      triggerIndex: activeTrigger,
+      cursorPos,
+      snippet,
+    });
+    onUpdateDoc(doc.id, { content: nextText });
+    lastCursorPosRef.current = nextCursor;
     markSavedTransient();
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextCursor, nextCursor);
+    });
   };
 
   const copyShareLink = async () => {
@@ -356,8 +415,8 @@ export function PageEditorView({
               {isRtl ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
             </button>
 
-            <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
-              {doc.title || t('libraryModule.editor.titlePlaceholder')}
+            <span dir="auto" className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
+              {doc.title.trim() || t('libraryModule.editor.titlePlaceholder')}
             </span>
 
             <button
@@ -375,7 +434,7 @@ export function PageEditorView({
             <span className="hidden items-center gap-1.5 text-[11.5px] text-[var(--ink-muted)] sm:inline-flex">
               <Cloud className="h-3.5 w-3.5" strokeWidth={1.7} />
               <span>
-                {savedFlag ? t('libraryModule.editor.savedNow') : t('libraryModule.editor.latestVersion')}
+                {savedFlag ? t('libraryModule.editor.savedAgo') : t('libraryModule.editor.latestVersion')}
               </span>
             </span>
           </div>
@@ -737,6 +796,7 @@ export function PageEditorView({
             )}
           >
             <input
+              ref={titleInputRef}
               type="text"
               dir="auto"
               value={doc.title}
@@ -745,14 +805,39 @@ export function PageEditorView({
               className="w-full bg-transparent font-display text-[32px] font-bold leading-tight tracking-tight text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/60 focus:outline-none"
             />
 
-            <div className="relative mt-5">
+            <div className="group/body relative mt-5">
+              {/* Subtle margin quick-insert button matching reference blank/filled editor */}
+              <button
+                type="button"
+                onClick={() => {
+                  const cursor = textareaRef.current?.selectionStart ?? doc.content.length;
+                  lastCursorPosRef.current = cursor;
+                  setSlashTriggerIndex(null);
+                  setSlashOpen((prev) => !prev);
+                }}
+                aria-label={t('libraryModule.editor.insertBlockAria')}
+                aria-expanded={slashOpen}
+                className="absolute -start-9 top-0.5 hidden h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)] sm:inline-flex"
+              >
+                <Plus className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+
               <textarea
                 ref={textareaRef}
                 dir="auto"
                 value={doc.content}
-                onChange={(e) => handleContentChange(e.target.value)}
+                onChange={(e) => handleContentChange(e.target.value, e.target.selectionStart)}
+                onClick={(e) => {
+                  lastCursorPosRef.current = e.currentTarget.selectionStart;
+                }}
+                onKeyUp={(e) => {
+                  lastCursorPosRef.current = e.currentTarget.selectionStart;
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape' && slashOpen) setSlashOpen(false);
+                  if (e.key === 'Escape' && slashOpen) {
+                    setSlashOpen(false);
+                    setSlashTriggerIndex(null);
+                  }
                 }}
                 placeholder={t('libraryModule.editor.placeholder')}
                 rows={18}
@@ -766,13 +851,16 @@ export function PageEditorView({
                     <span>/</span>
                     <button
                       type="button"
-                      onClick={() => setSlashOpen(false)}
+                      onClick={() => {
+                        setSlashOpen(false);
+                        setSlashTriggerIndex(null);
+                      }}
                       className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </div>
-                  <div className="max-h-64 overflow-y-auto space-y-0.5">
+                  <div className="max-h-96 overflow-y-auto space-y-0.5">
                     {slashItems.map((item) => {
                       const Icon = item.icon;
                       return (

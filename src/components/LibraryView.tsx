@@ -643,12 +643,14 @@ export function LibraryView() {
           {activeTarget.type === 'section' && activeTarget.section === 'home' && (
             <LibraryHomeView
               docs={libraryDocs}
+              driveFiles={driveFiles}
               locale={locale}
               onNewPage={() => handleCreateDoc(null)}
               onUploadFile={() => triggerFileUpload(null)}
               onUploadFolder={() => triggerFolderUpload(null)}
               onNewKb={() => setCreateKbOpen(true)}
               onOpenDoc={(docId) => navigateTarget({ type: 'doc', docId })}
+              onOpenDrive={() => navigateTarget({ type: 'section', section: 'drive' })}
             />
           )}
 
@@ -723,6 +725,7 @@ export function LibraryView() {
               onUploadFile={(kbId) => triggerFileUpload(kbId)}
               onUploadFolder={(kbId) => triggerFolderUpload(kbId)}
               onDropFiles={(kbId, files) => ingestFileList(files, kbId)}
+              onDeleteFile={(fileId) => deleteDriveFiles([fileId])}
               onConnectNotion={(kbId) => {
                 connectKbNotion(kbId);
                 showToast(t('libraryModule.addMenu.notionConnected'));

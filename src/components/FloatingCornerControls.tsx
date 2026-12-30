@@ -36,8 +36,8 @@ export function FloatingCornerControls() {
 
   return (
     <>
-      {/* Mobile Sidebar Toggle (top-right inside main area, hidden on desktop and inside full-screen Library/Inbox/Agent) */}
-      {activeView !== 'library' && activeView !== 'inbox' && activeView !== 'agent' && (
+      {/* Mobile Sidebar Toggle (top-right inside main area, hidden on desktop and inside full-screen Library/Market/Inbox/Memory/Agent/Settings) */}
+      {activeView !== 'library' && activeView !== 'skills' && activeView !== 'market' && activeView !== 'inbox' && activeView !== 'memory' && activeView !== 'agent' && activeView !== 'settings' && (
         <button
           type="button"
           onClick={() => setModal('mobileSidebar', true)}
@@ -48,8 +48,8 @@ export function FloatingCornerControls() {
         </button>
       )}
 
-      {/* Top-Left Display Sliders Button (hidden on Tasks, Library, Inbox & Agent views which provide their own toolbars) */}
-      {activeView !== 'tasks' && activeView !== 'library' && activeView !== 'inbox' && activeView !== 'agent' && (
+      {/* Top-Left Display Sliders Button (hidden on Tasks, Library, Market, Inbox, Memory, Agent & Settings views which provide their own toolbars) */}
+      {activeView !== 'tasks' && activeView !== 'library' && activeView !== 'skills' && activeView !== 'market' && activeView !== 'inbox' && activeView !== 'memory' && activeView !== 'agent' && activeView !== 'settings' && (
       <div className="fixed left-4 top-3.5 z-30 hidden lg:block" ref={displayRef}>
         <button
           type="button"

@@ -10,14 +10,13 @@ import type {
  * Default sidebar layout mirroring 02-shell (00-sidebar-overview, 01-more-menu,
  * and 02-customize-sidebar):
  * Home, Tasks and goals, Library, Skills, and Marketplace sit in the main group,
- * while Generation, Memory, and Inbox live under the More flyout until enabled.
+ * while Memory and Inbox live under the More flyout until enabled.
  * Agents remains pinned so users never lose access to their assistant.
  */
 export const DEFAULT_SIDEBAR_LAYOUT: SidebarLayoutConfig = {
   navItems: [
     { id: 'tasks', visible: true },
     { id: 'library', visible: true },
-    { id: 'generation', visible: false },
     { id: 'skills', visible: true },
     { id: 'memory', visible: false },
     { id: 'market', visible: true },

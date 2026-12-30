@@ -303,3 +303,242 @@ export function generatePageAgentDraft(params: {
     suggestedContent: docContent.trim() ? `${docContent.trim()}\n\n${addition}` : addition,
   };
 }
+
+export interface FileTypeBadgeMeta {
+  label: string;
+  bgClass: string;
+  textClass: string;
+}
+
+/**
+ * Resolves a concise uppercase file-type badge (e.g. TXT, PDF, MD, PNG) for Drive & Home rows.
+ */
+export function getFileTypeBadgeMeta(fileName: string, mimeType = ''): FileTypeBadgeMeta {
+  const lower = fileName.trim().toLowerCase();
+  const extMatch = lower.match(/\.([a-z0-9]{1,6})$/);
+  const ext = extMatch ? extMatch[1] : '';
+
+  if (ext === 'txt' || mimeType === 'text/plain') {
+    return { label: 'TXT', bgClass: 'bg-slate-600 dark:bg-slate-500', textClass: 'text-white' };
+  }
+  if (ext === 'md' || ext === 'markdown' || mimeType === 'text/markdown') {
+    return { label: 'MD', bgClass: 'bg-sky-600 dark:bg-sky-500', textClass: 'text-white' };
+  }
+  if (ext === 'pdf' || mimeType === 'application/pdf') {
+    return { label: 'PDF', bgClass: 'bg-rose-600 dark:bg-rose-500', textClass: 'text-white' };
+  }
+  if (ext === 'doc' || ext === 'docx' || mimeType.includes('word')) {
+    return { label: 'DOC', bgClass: 'bg-blue-600 dark:bg-blue-500', textClass: 'text-white' };
+  }
+  if (ext === 'csv' || ext === 'xls' || ext === 'xlsx') {
+    return { label: ext.toUpperCase(), bgClass: 'bg-emerald-600 dark:bg-emerald-500', textClass: 'text-white' };
+  }
+  if (ext === 'json') {
+    return { label: 'JSON', bgClass: 'bg-amber-600 dark:bg-amber-500', textClass: 'text-white' };
+  }
+  if (ext === 'zip' || ext === 'rar' || ext === '7z') {
+    return { label: 'ZIP', bgClass: 'bg-violet-600 dark:bg-violet-500', textClass: 'text-white' };
+  }
+  if (mimeType.startsWith('image/') || /^(png|jpe?g|webp|gif|svg)$/.test(ext)) {
+    return {
+      label: ext ? ext.slice(0, 3).toUpperCase() : 'IMG',
+      bgClass: 'bg-[#1d78f2]',
+      textClass: 'text-white',
+    };
+  }
+  if (mimeType.startsWith('video/') || /^(mp4|mov|webm|mkv)$/.test(ext)) {
+    return { label: 'VID', bgClass: 'bg-purple-600', textClass: 'text-white' };
+  }
+  if (mimeType.startsWith('audio/') || /^(mp3|wav|m4a|ogg)$/.test(ext)) {
+    return { label: 'AUD', bgClass: 'bg-amber-500', textClass: 'text-white' };
+  }
+  return {
+    label: ext ? ext.slice(0, 4).toUpperCase() : 'FILE',
+    bgClass: 'bg-slate-500',
+    textClass: 'text-white',
+  };
+}
+
+/**
+ * Determines whether a Drive file should display the active "Chunking" indexing pill.
+ * Newly uploaded documents remain in chunking state briefly unless explicitly marked ready.
+ */
+export function resolveDriveFileProcessingStatus(
+  file: Pick<DriveFileItem, 'processingStatus' | 'category' | 'createdAt'>,
+  nowMs: number = Date.now()
+): 'chunking' | 'ready' {
+  if (file.processingStatus === 'ready') return 'ready';
+  if (file.processingStatus === 'chunking') return 'chunking';
+  if (file.category === 'documents' || file.category === 'files') {
+    const createdMs = new Date(file.createdAt).getTime();
+    if (Number.isFinite(createdMs) && nowMs - createdMs >= 0 && nowMs - createdMs < 15 * 60_000) {
+      return 'chunking';
+    }
+  }
+  return 'ready';
+}
+
+/**
+ * Formats a concise human relative timestamp matching "a few seconds ago" / "منذ ثوانٍ".
+ */
+export function formatRelativeTimestamp(
+  iso: string,
+  locale: 'ar' | 'en',
+  nowMs: number = Date.now()
+): string {
+  const dateMs = new Date(iso).getTime();
+  if (!Number.isFinite(dateMs)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - dateMs) / 1000));
+  if (diffSec < 60) {
+    return locale === 'ar' ? 'منذ ثوانٍ' : 'a few seconds ago';
+  }
+  const mins = Math.floor(diffSec / 60);
+  if (mins === 1) {
+    return locale === 'ar' ? 'منذ دقيقة' : 'a minute ago';
+  }
+  if (mins < 60) {
+    return locale === 'ar' ? `منذ ${mins} د` : `${mins} minutes ago`;
+  }
+  const hours = Math.floor(mins / 60);
+  if (hours === 1) {
+    return locale === 'ar' ? 'منذ ساعة' : 'an hour ago';
+  }
+  if (hours < 24) {
+    return locale === 'ar' ? `منذ ${hours} س` : `${hours} hours ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days === 1) {
+    return locale === 'ar' ? 'أمس' : 'yesterday';
+  }
+  return locale === 'ar' ? `منذ ${days} ي` : `${days} days ago`;
+}
+
+export interface LibraryHomeEntry {
+  id: string;
+  kind: 'doc' | 'drive';
+  title: string;
+  locationLabel: string;
+  creator: string;
+  createdByMe: boolean;
+  createdAt: string;
+  updatedAt: string;
+  mimeType?: string;
+}
+
+/**
+ * Combines Library pages (My docs / KB docs) and uploaded Drive files into a unified,
+ * deterministically sorted Home table matching reference screen 3-library-after.
+ */
+export function buildLibraryHomeEntries(params: {
+  docs: LibraryDoc[];
+  driveFiles: DriveFileItem[];
+  tab: 'recent' | 'mine';
+  sortAsc: boolean;
+  currentUserName?: string;
+  untitledLabel?: string;
+}): LibraryHomeEntry[] {
+  const {
+    docs,
+    driveFiles,
+    tab,
+    sortAsc,
+    currentUserName = 'Alaa',
+    untitledLabel = 'Untitled',
+  } = params;
+
+  const docEntries: LibraryHomeEntry[] = docs
+    .filter((doc) => (tab === 'mine' ? doc.createdByMe : true))
+    .map((doc) => ({
+      id: doc.id,
+      kind: 'doc',
+      title: doc.title.trim() || untitledLabel,
+      locationLabel: doc.locationLabel,
+      creator: doc.creator,
+      createdByMe: doc.createdByMe,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    }));
+
+  const driveEntries: LibraryHomeEntry[] = driveFiles
+    .filter((file) => {
+      if (file.kbId !== null) return false;
+      if (tab === 'mine') {
+        const fileCreator = file.creator || currentUserName;
+        return fileCreator === currentUserName;
+      }
+      return true;
+    })
+    .map((file) => ({
+      id: file.id,
+      kind: 'drive',
+      title: file.name,
+      locationLabel: 'Drive',
+      creator: file.creator || currentUserName,
+      createdByMe: (file.creator || currentUserName) === currentUserName,
+      createdAt: file.createdAt,
+      updatedAt: file.updatedAt,
+      mimeType: file.mimeType,
+    }));
+
+  return [...docEntries, ...driveEntries].sort((a, b) => {
+    const diff = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
+    if (diff !== 0) return sortAsc ? diff : -diff;
+    return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+  });
+}
+
+/**
+ * Cursor-aware check for whether typing "/" should open the editor slash command menu.
+ * Triggers when "/" is typed at the start of input, start of a line, or after whitespace.
+ */
+export function detectSlashTrigger(text: string, cursorPos: number): number {
+  const safeCursor = Math.max(0, Math.min(text.length, cursorPos));
+  if (safeCursor === 0) return -1;
+  const prevChar = text[safeCursor - 1];
+  if (prevChar !== '/') return -1;
+  if (safeCursor === 1) return 0;
+  const beforeSlash = text[safeCursor - 2];
+  if (beforeSlash === '\n' || beforeSlash === ' ' || beforeSlash === '\t') {
+    return safeCursor - 1;
+  }
+  return -1;
+}
+
+/**
+ * Removes the slash character at triggerIndex and inserts the selected snippet cleanly.
+ */
+export function applySlashSnippetAtCursor(params: {
+  text: string;
+  triggerIndex: number | null;
+  cursorPos: number;
+  snippet: string;
+}): { nextText: string; nextCursor: number } {
+  const { text, triggerIndex, cursorPos, snippet } = params;
+  if (triggerIndex !== null && triggerIndex >= 0 && triggerIndex < text.length && text[triggerIndex] === '/') {
+    const before = text.slice(0, triggerIndex);
+    const after = text.slice(triggerIndex + 1);
+    const needsNewline = before.length > 0 && !before.endsWith('\n') && snippet.startsWith('#');
+    const insertion = needsNewline ? `\n${snippet}` : snippet;
+    return {
+      nextText: `${before}${insertion}${after}`,
+      nextCursor: before.length + insertion.length,
+    };
+  }
+  const safeCursor = Math.max(0, Math.min(text.length, cursorPos));
+  const before = text.slice(0, safeCursor);
+  const after = text.slice(safeCursor);
+  const prefix = before.length > 0 && !before.endsWith('\n') ? '\n' : '';
+  const insertion = `${prefix}${snippet}`;
+  return {
+    nextText: `${before}${insertion}${after}`,
+    nextCursor: before.length + insertion.length,
+  };
+}
+
+/**
+ * Validates Knowledge Base creation input cleanly for empty/whitespace names.
+ */
+export function validateKnowledgeBaseDraft(name: string): { valid: boolean; cleanName: string } {
+  const cleanName = name.trim();
+  return { valid: cleanName.length > 0, cleanName };
+}

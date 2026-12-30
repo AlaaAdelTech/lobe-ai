@@ -24,7 +24,8 @@ import {
 import { cn } from '../../../utils/cn';
 import {
   filterDriveFiles,
-  formatShortClockOrDate,
+  formatRelativeTimestamp,
+  resolveDriveFileProcessingStatus,
   sortDriveFiles,
 } from '../libraryLogic';
 import {
@@ -45,7 +46,9 @@ import type {
   StorageChannelState,
   StorageProviderId,
 } from '../types';
+import { PixelMosaicLogo } from '../../../components/BrandMarks';
 import {
+  FileTypeBadge,
   LibraryAddMenu,
   LibrarySortPopover,
   LibraryViewModeMenu,
@@ -630,7 +633,7 @@ export function DriveView({
                         </button>
                       ) : (
                         <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                          {formatShortClockOrDate(item.createdAt, locale)}
+                          {formatRelativeTimestamp(item.createdAt, locale)}
                         </span>
                       )}
                       <button
@@ -649,7 +652,7 @@ export function DriveView({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse text-[13px]">
+            <table className="w-full min-w-[740px] border-collapse text-[13px]">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] text-start text-[12px] font-medium text-[var(--ink-muted)]">
                   <th className="w-10 py-2.5 ps-2 text-start">
@@ -657,6 +660,7 @@ export function DriveView({
                       type="checkbox"
                       checked={allSelected}
                       onChange={toggleSelectAll}
+                      aria-label={t('libraryModule.drive.all')}
                       className="h-4 w-4 rounded accent-[#FF6700]"
                     />
                   </th>
@@ -664,13 +668,30 @@ export function DriveView({
                     {t('libraryModule.drive.colFile')}
                   </th>
                   <th className="py-2.5 pe-4 text-start font-medium">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeSort({
+                          field: 'date',
+                          direction: sort.field === 'date' && sort.direction === 'desc' ? 'asc' : 'desc',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)]"
+                    >
+                      <span>{t('libraryModule.drive.colCreatedAt')}</span>
+                      <span aria-hidden="true">
+                        {sort.field === 'date' && sort.direction === 'asc' ? '↑' : '↓'}
+                      </span>
+                    </button>
+                  </th>
+                  <th className="py-2.5 pe-4 text-start font-medium">
+                    {t('libraryModule.drive.colCreator')}
+                  </th>
+                  <th className="py-2.5 pe-4 text-start font-medium">
                     {t('libraryModule.drive.colSource')}
                   </th>
                   <th className="py-2.5 pe-4 text-start font-medium">
                     {t('libraryModule.sort.size')}
-                  </th>
-                  <th className="py-2.5 pe-4 text-start font-medium">
-                    {t('libraryModule.drive.colCreatedAt')} ↓
                   </th>
                   <th className="py-2.5 text-end font-medium" />
                 </tr>
@@ -679,6 +700,8 @@ export function DriveView({
                 {filtered.map((item) => {
                   const providerId = getEffectiveProvider(item);
                   const meta = getProviderMeta(providerId);
+                  const status = resolveDriveFileProcessingStatus(item);
+                  const creatorName = item.creator || 'Alaa';
                   return (
                     <tr
                       key={item.id}
@@ -694,21 +717,41 @@ export function DriveView({
                         />
                       </td>
                       <td className="py-3 pe-4">
-                        <div className="flex items-center gap-2.5">
-                          {item.previewUrl ? (
-                            <img
-                              src={item.previewUrl}
-                              alt={item.name}
-                              referrerPolicy="no-referrer"
-                              className="h-6 w-6 rounded object-cover"
-                            />
-                          ) : (
-                            getFileIcon(item)
+                        <div className="flex min-w-0 items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {item.previewUrl ? (
+                              <img
+                                src={item.previewUrl}
+                                alt={item.name}
+                                referrerPolicy="no-referrer"
+                                className="h-6 w-6 shrink-0 rounded object-cover"
+                              />
+                            ) : (
+                              <FileTypeBadge fileName={item.name} mimeType={item.mimeType} />
+                            )}
+                            <span dir="auto" className="truncate font-medium text-[var(--ink-primary)]">
+                              {item.name}
+                            </span>
+                          </div>
+                          {status === 'chunking' && (
+                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                              <span
+                                className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse"
+                                aria-hidden="true"
+                              />
+                              <span>{t('libraryModule.drive.chunking')}</span>
+                            </span>
                           )}
-                          <span className="truncate font-medium text-[var(--ink-primary)]">
-                            {item.name}
-                          </span>
                         </div>
+                      </td>
+                      <td className="py-3 pe-4 text-[var(--ink-secondary)] whitespace-nowrap">
+                        {formatRelativeTimestamp(item.createdAt, locale)}
+                      </td>
+                      <td className="py-3 pe-4 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-2 text-[var(--ink-secondary)]">
+                          <PixelMosaicLogo className="h-5 w-5 rounded-full" />
+                          <span dir="auto">{creatorName}</span>
+                        </span>
                       </td>
                       <td className="py-3 pe-4">
                         <StorageProviderBadge
@@ -717,11 +760,8 @@ export function DriveView({
                           color={meta.accentColor}
                         />
                       </td>
-                      <td className="py-3 pe-4 text-[var(--ink-muted)] tabular-nums">
+                      <td className="py-3 pe-4 text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
                         <span dir="ltr">{formatStorageSize(item.sizeBytes)}</span>
-                      </td>
-                      <td className="py-3 pe-4 text-[var(--ink-secondary)] tabular-nums">
-                        {formatShortClockOrDate(item.createdAt, locale)}
                       </td>
                       <td className="py-3 text-end">
                         <div className="inline-flex items-center gap-1.5">

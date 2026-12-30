@@ -24,7 +24,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { cn } from '../../../utils/cn';
-import { KB_COVER_PRESETS, getCoverGradient } from '../libraryLogic';
+import { KB_COVER_PRESETS, getCoverGradient, getFileTypeBadgeMeta } from '../libraryLogic';
 import type {
   LibrarySortConfig,
   LibrarySortDirection,
@@ -52,6 +52,32 @@ export function KnowledgeBaseIcon({ className }: { className?: string }) {
   );
 }
 
+/** Compact rounded file-type badge (TXT, MD, PDF, DOC, etc.) matching Drive/Home upload rows. */
+export function FileTypeBadge({
+  fileName,
+  mimeType,
+  className,
+}: {
+  fileName: string;
+  mimeType?: string;
+  className?: string;
+}) {
+  const meta = getFileTypeBadgeMeta(fileName, mimeType);
+  return (
+    <span
+      className={cn(
+        'inline-flex h-5 min-w-[26px] shrink-0 items-center justify-center rounded px-1 font-mono text-[9px] font-bold tracking-tight uppercase select-none',
+        meta.bgClass,
+        meta.textClass,
+        className
+      )}
+      aria-hidden="true"
+    >
+      {meta.label}
+    </span>
+  );
+}
+
 /** Tactile file/folder/KB quick-action cards used inside Drive & KB empty dropzones. */
 export function TactileDropActionCard({
   label,
@@ -66,7 +92,7 @@ export function TactileDropActionCard({
     <button
       type="button"
       onClick={onClick}
-      className="group relative flex h-[124px] w-full flex-col items-center justify-between overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-sidebar)] px-4 pt-5 pb-0 text-center transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]"
+      className="group relative flex h-[132px] w-full flex-col items-center justify-between overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-sidebar)] px-4 pt-4 pb-0 text-center transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)]"
     >
       <span className="relative z-10 text-[13.5px] font-medium text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
         {label}
@@ -90,22 +116,22 @@ export function TactileDropActionCard({
       )}
 
       {tone === 'blue' && (
-        <span className="relative z-10 flex h-11 w-14 translate-y-2 items-center justify-center rounded-t-xl bg-gradient-to-b from-[#1e88ff] to-[#005fe0] text-white shadow-md transition-transform duration-150 group-hover:translate-y-1">
+        <span className="relative z-10 flex h-10 w-14 translate-y-2 items-center justify-center rounded-t-xl bg-gradient-to-b from-[#1e88ff] to-[#005fe0] text-white shadow-md transition-transform duration-150 group-hover:translate-y-1">
           <span
             aria-hidden="true"
-            className="absolute -top-2 start-0 h-2.5 w-6 rounded-t-md bg-[#1e88ff]"
+            className="absolute -top-1.5 start-0 h-2 w-5 rounded-t-md bg-[#1e88ff]"
           />
-          <ArrowUp className="h-5 w-5" strokeWidth={2.3} />
+          <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
         </span>
       )}
 
       {tone === 'purple' && (
-        <span className="relative z-10 flex h-11 w-14 translate-y-2 items-center justify-center rounded-t-xl bg-gradient-to-b from-[#c45de0] to-[#9c32be] text-white shadow-md transition-transform duration-150 group-hover:translate-y-1">
+        <span className="relative z-10 flex h-10 w-14 translate-y-2 items-center justify-center rounded-t-xl bg-gradient-to-b from-[#c45de0] to-[#9c32be] text-white shadow-md transition-transform duration-150 group-hover:translate-y-1">
           <span
             aria-hidden="true"
-            className="absolute -top-2 start-0 h-2.5 w-6 rounded-t-md bg-[#c45de0]"
+            className="absolute -top-1.5 start-0 h-2 w-5 rounded-t-md bg-[#c45de0]"
           />
-          <Plus className="h-5 w-5" strokeWidth={2.4} />
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
         </span>
       )}
     </button>

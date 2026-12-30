@@ -14,13 +14,13 @@ import {
   toggleSectionVisibility,
 } from './sidebarConfig';
 
-test('default layout surfaces core nav and keeps generation, memory, and inbox inside More menu', () => {
+test('default layout surfaces core nav and keeps memory and inbox inside More menu', () => {
   const layout = cloneDefaultSidebarLayout();
   const visibleIds = getVisibleNavItems(layout).map((i) => i.id);
   const hiddenIds = getHiddenNavItems(layout).map((i) => i.id);
 
   assert.deepEqual(visibleIds, ['tasks', 'library', 'skills', 'market']);
-  assert.deepEqual(hiddenIds, ['generation', 'memory', 'inbox']);
+  assert.deepEqual(hiddenIds, ['memory', 'inbox']);
 });
 
 test('reorderByIndex moves items accurately without mutating source array', () => {
@@ -90,7 +90,7 @@ test('normalizeSidebarLayout preserves pinned invariants, limits, and appends mi
     sections: [{ id: 'agents', visible: false, limit: 10 }],
   });
 
-  assert.equal(normalized.navItems.length, 7);
+  assert.equal(normalized.navItems.length, 6);
   assert.equal(normalized.navItems[0].id, 'skills');
   assert.equal(normalized.navItems[0].visible, false);
   assert.equal(normalized.sections.find((s) => s.id === 'agents')?.visible, true);

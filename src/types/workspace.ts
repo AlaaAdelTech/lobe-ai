@@ -4,12 +4,12 @@ export type NavView =
   | 'tasks'
   | 'library'
   | 'skills'
-  | 'generation'
   | 'inbox'
   | 'memory'
-  | 'market';
+  | 'market'
+  | 'settings';
 
-export type SidebarNavId = Exclude<NavView, 'home' | 'agent'>;
+export type SidebarNavId = Exclude<NavView, 'home' | 'agent' | 'settings'>;
 
 export type SidebarSectionId =
   | 'favorites'
@@ -43,6 +43,9 @@ export interface MemoryItem {
   content: string;
   category: 'تفضيل' | 'مشروع' | 'سياق' | 'ملاحظة';
   updatedAt: string;
+  layer?: 'identities' | 'preferences' | 'contexts' | 'activities';
+  contextType?: 'projects' | 'goals' | 'relationships' | 'events' | 'other';
+  sourceConversationId?: string;
 }
 
 export type ModelCategory = 'عام' | 'برمجة' | 'صور' | 'فيديو' | 'تحليل';
@@ -234,6 +237,9 @@ export interface SkillItem {
   enabled: boolean;
   usageCount: number;
   promptTemplate: string;
+  agentIds?: string[];
+  source?: 'builtin' | 'custom' | 'github' | 'link' | 'file' | 'marketplace';
+  sourceUrl?: string;
 }
 
 export interface MarketplaceAgent {

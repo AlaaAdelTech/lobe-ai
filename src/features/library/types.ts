@@ -102,6 +102,8 @@ export interface StorageChannelState {
   quotaBytes: number;
 }
 
+export type DriveFileProcessingStatus = 'chunking' | 'ready';
+
 export interface DriveFileItem {
   id: string;
   name: string;
@@ -114,6 +116,8 @@ export interface DriveFileItem {
   folderId: string | null;
   source: Exclude<DriveImageSource, 'all'>;
   storageProvider?: StorageProviderId;
+  creator?: string;
+  processingStatus?: DriveFileProcessingStatus;
   previewUrl?: string;
   orderIndex: number;
 }

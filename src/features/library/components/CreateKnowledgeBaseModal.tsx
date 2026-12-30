@@ -3,10 +3,11 @@
  * @description Modal for creating a new Knowledge Base with name, description, gradient swatches, and cover upload.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { validateKnowledgeBaseDraft } from '../libraryLogic';
 import { CoverPicker } from './LibraryPrimitives';
 
 interface CreateKnowledgeBaseModalProps {
@@ -32,10 +33,25 @@ export function CreateKnowledgeBaseModal({
   const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!open) {
+      setError('');
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const cleanName = name.trim();
-    if (!cleanName) {
+    const { valid, cleanName } = validateKnowledgeBaseDraft(name);
+    if (!valid) {
       setError(t('libraryModule.kbModal.nameRequired'));
       return;
     }
@@ -72,10 +88,14 @@ export function CreateKnowledgeBaseModal({
             onSubmit={handleSubmit}
             role="dialog"
             aria-modal="true"
+            aria-labelledby="create-kb-dialog-title"
             className="popover-surface w-full max-w-[420px] rounded-2xl p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-[15.5px] font-semibold text-[var(--ink-primary)]">
+              <h2
+                id="create-kb-dialog-title"
+                className="font-display text-[15.5px] font-semibold text-[var(--ink-primary)]"
+              >
                 {t('libraryModule.kbModal.title')}
               </h2>
               <button
@@ -90,8 +110,12 @@ export function CreateKnowledgeBaseModal({
 
             <div className="space-y-1.5">
               <input
+                id="create-kb-name"
                 type="text"
+                dir="auto"
                 autoFocus
+                aria-label={t('libraryModule.kbModal.namePlaceholder')}
+                aria-invalid={Boolean(error)}
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
@@ -100,14 +124,23 @@ export function CreateKnowledgeBaseModal({
                 placeholder={t('libraryModule.kbModal.namePlaceholder')}
                 className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3 text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[#FF6700] focus:outline-none"
               />
-              {error && <p className="text-[12px] text-rose-600">{error}</p>}
+              {error && (
+                <p role="alert" className="text-[12px] text-rose-600">
+                  {error}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[12.5px] font-medium text-[var(--ink-primary)]">
+              <label
+                htmlFor="create-kb-desc"
+                className="block text-[12.5px] font-medium text-[var(--ink-primary)]"
+              >
                 {t('libraryModule.kbModal.descriptionLabel')}
               </label>
               <textarea
+                id="create-kb-desc"
+                dir="auto"
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}

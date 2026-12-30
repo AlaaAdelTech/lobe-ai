@@ -2,11 +2,6 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
-  Sun,
-  Moon,
-  RotateCcw,
-  LogIn,
-  LogOut,
   BookOpen,
   Feather,
   History,
@@ -93,20 +88,12 @@ function ModalShell({
 export function WorkspaceModals() {
   const {
     isAddAgentOpen,
-    isSettingsOpen,
     isHelpOpen,
     helpCenterTab,
     preferredLanguage,
     setModal,
     openHelpCenter,
     createAgent,
-    settings,
-    authUser,
-    updateSettings,
-    reopenOnboarding,
-    openAuth,
-    signOut,
-    resetAllData,
     showToast,
   } = useWorkspaceStore();
 
@@ -137,176 +124,7 @@ export function WorkspaceModals() {
       />
 
       {/* Search modal is mounted separately in CommandPaletteModal */}
-
-      {/* 3. Settings Modal */}
-      <ModalShell
-        open={isSettingsOpen}
-        onClose={() => setModal('settings', false)}
-        title="إعدادات مساحة العمل"
-      >
-        <div className="space-y-5">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3.5">
-            <div className="flex min-w-0 items-center gap-3">
-              {authUser?.photoURL && (
-                <img
-                  src={authUser.photoURL}
-                  alt={authUser.displayName}
-                  referrerPolicy="no-referrer"
-                  className="h-9 w-9 shrink-0 rounded-full object-cover border border-[var(--border-hairline)]"
-                />
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
-                    {authUser ? authUser.displayName : 'حساب Zinok'}
-                  </span>
-                  {authUser?.provider === 'google' && (
-                    <span className="shrink-0 text-[11px] font-medium text-[var(--ink-muted)]">
-                      Google
-                    </span>
-                  )}
-                </div>
-                <div className="truncate text-[12px] text-[var(--ink-muted)]" dir={authUser ? 'ltr' : 'rtl'}>
-                  {authUser ? authUser.email : 'غير مسجّل الدخول حالياً'}
-                </div>
-              </div>
-            </div>
-
-            {authUser ? (
-              <button
-                type="button"
-                onClick={() => signOut()}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 text-[12px] font-medium text-[var(--ink-primary)] transition hover:bg-[var(--surface-hover)]"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>تسجيل الخروج</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openAuth()}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3 text-[12px] font-medium text-[var(--surface-canvas)] transition hover:opacity-90"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>تسجيل الدخول</span>
-              </button>
-            )}
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[var(--ink-secondary)]">
-              الاسم المعروض
-            </label>
-            <input
-              type="text"
-              value={settings.displayName}
-              onChange={(e) => updateSettings({ displayName: e.target.value })}
-              className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] px-3.5 text-[13.5px] text-[var(--ink-primary)] focus:border-[#FF6700] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4 border-t border-[var(--border-hairline)] pt-4">
-            <div>
-              <div className="text-[13.5px] font-medium text-[var(--ink-primary)]">المظهر</div>
-              <div className="text-[12px] text-[var(--ink-muted)]">
-                اختر بين الوضع الفاتح الهادئ والوضع الداكن.
-              </div>
-            </div>
-            <div className="inline-flex rounded-xl bg-[var(--surface-sidebar)] p-1">
-              <button
-                type="button"
-                onClick={() => updateSettings({ theme: 'light' })}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition',
-                  settings.theme === 'light'
-                    ? 'bg-[var(--surface-card)] text-[var(--ink-primary)] shadow-sm'
-                    : 'text-[var(--ink-muted)]'
-                )}
-              >
-                <Sun className="h-3.5 w-3.5" />
-                <span>فاتح</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => updateSettings({ theme: 'dark' })}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition',
-                  settings.theme === 'dark'
-                    ? 'bg-[var(--surface-card)] text-[var(--ink-primary)] shadow-sm'
-                    : 'text-[var(--ink-muted)]'
-                )}
-              >
-                <Moon className="h-3.5 w-3.5" />
-                <span>داكن</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
-            <label className="flex cursor-pointer items-center justify-between text-[13.5px] text-[var(--ink-primary)]">
-              <span>إرسال الرسالة باستخدام Enter</span>
-              <input
-                type="checkbox"
-                checked={settings.enterToSend}
-                onChange={(e) => updateSettings({ enterToSend: e.target.checked })}
-                className="h-4 w-4 accent-[#FF6700]"
-              />
-            </label>
-
-            <label className="flex cursor-pointer items-center justify-between text-[13.5px] text-[var(--ink-primary)]">
-              <span>إظهار شريط النماذج الجديدة (جديد)</span>
-              <input
-                type="checkbox"
-                checked={settings.showNewStrip}
-                onChange={(e) => updateSettings({ showNewStrip: e.target.checked })}
-                className="h-4 w-4 accent-[#FF6700]"
-              />
-            </label>
-
-            <label className="flex cursor-pointer items-center justify-between text-[13.5px] text-[var(--ink-primary)]">
-              <span>إظهار فقاعة سؤال الوكيل في الرئيسية</span>
-              <input
-                type="checkbox"
-                checked={settings.showMascotBubble}
-                onChange={(e) => updateSettings({ showMascotBubble: e.target.checked })}
-                className="h-4 w-4 accent-[#FF6700]"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-4">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => reopenOnboarding()}
-                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>إعادة تشغيل جولة الإعداد</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  resetAllData();
-                  setModal('settings', false);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-red-600 hover:bg-red-500/10"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>إعادة ضبط البيانات المحلية</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setModal('settings', false)}
-              className="h-9 rounded-xl bg-[var(--ink-primary)] px-5 text-[13px] font-medium text-[var(--surface-canvas)] hover:opacity-90"
-            >
-              تم
-            </button>
-          </div>
-        </div>
-      </ModalShell>
+      {/* Settings renders as a full-bleed view via SettingsView */}
 
       {/* 4. Help Center Dialog */}
       <ModalShell

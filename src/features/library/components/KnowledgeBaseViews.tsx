@@ -24,6 +24,7 @@ import {
   formatShortClockOrDate,
   getCoverGradient,
   KB_DEFAULT_COVER_ID,
+  resolveDriveFileProcessingStatus,
   sortDriveFiles,
 } from '../libraryLogic';
 import type {
@@ -36,6 +37,7 @@ import type {
 } from '../types';
 import {
   CoverPicker,
+  FileTypeBadge,
   KbMoreMenu,
   KnowledgeBaseIcon,
   LibraryAddMenu,
@@ -223,6 +225,7 @@ interface KnowledgeBaseDetailViewProps {
   onUploadFolder: (kbId: string) => void;
   onDropFiles: (kbId: string, files: FileList) => void;
   onConnectNotion: (kbId: string) => void;
+  onDeleteFile?: (fileId: string) => void;
 }
 
 export function KnowledgeBaseDetailView({
@@ -242,6 +245,7 @@ export function KnowledgeBaseDetailView({
   onUploadFolder,
   onDropFiles,
   onConnectNotion,
+  onDeleteFile,
 }: KnowledgeBaseDetailViewProps) {
   const { t } = useTranslation();
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -445,6 +449,13 @@ export function KnowledgeBaseDetailView({
               />
             </div>
           </div>
+        ) : visibleFolders.length === 0 && visibleDocs.length === 0 && visibleFiles.length === 0 ? (
+          <div className="flex min-h-[36vh] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] px-6 py-10 text-center">
+            <Search className="mb-2.5 h-6 w-6 text-[var(--ink-muted)]" strokeWidth={1.6} />
+            <p className="text-[13.5px] font-medium text-[var(--ink-secondary)]">
+              {t('libraryModule.kb.noResults')}
+            </p>
+          </div>
         ) : viewMode === 'grid' ? (
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleFolders.map((folder) => (
@@ -453,7 +464,7 @@ export function KnowledgeBaseDetailView({
                 className="flex items-center gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4"
               >
                 <Folder className="h-5 w-5 shrink-0 text-[#1d78f2]" strokeWidth={1.75} />
-                <span className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
+                <span dir="auto" className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
                   {folder.name}
                 </span>
               </div>
@@ -466,28 +477,51 @@ export function KnowledgeBaseDetailView({
                 className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4 text-start transition hover:border-[var(--border-strong)]"
               >
                 <FileText className="h-5 w-5 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                <span className="w-full truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
-                  {doc.title}
+                <span dir="auto" className="w-full truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
+                  {doc.title.trim() || t('libraryModule.common.untitled')}
                 </span>
                 <span className="text-[11.5px] text-[var(--ink-muted)] tabular-nums">
                   {formatShortClockOrDate(doc.updatedAt, locale)}
                 </span>
               </button>
             ))}
-            {visibleFiles.map((file) => (
-              <div
-                key={file.id}
-                className="flex flex-col gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4"
-              >
-                <Paperclip className="h-5 w-5 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                <span className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
-                  {file.name}
-                </span>
-                <span dir="ltr" className="text-[11.5px] text-[var(--ink-muted)] tabular-nums">
-                  {formatBytes(file.sizeBytes)}
-                </span>
-              </div>
-            ))}
+            {visibleFiles.map((file) => {
+              const status = resolveDriveFileProcessingStatus(file);
+              return (
+                <div
+                  key={file.id}
+                  className="group relative flex flex-col gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <FileTypeBadge fileName={file.name} mimeType={file.mimeType} />
+                    {onDeleteFile && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteFile(file.id)}
+                        aria-label={t('libraryModule.drive.deleteFileAria', { name: file.name })}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] opacity-0 transition hover:bg-rose-500/10 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <span dir="auto" className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
+                    {file.name}
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span dir="ltr" className="text-[11.5px] text-[var(--ink-muted)] tabular-nums">
+                      {formatBytes(file.sizeBytes)}
+                    </span>
+                    {status === 'chunking' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-2 py-0.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" aria-hidden="true" />
+                        <span>{t('libraryModule.drive.chunking')}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]/70 rounded-2xl border border-[var(--border-hairline)] bg-[var(--surface-card)]">
@@ -495,7 +529,7 @@ export function KnowledgeBaseDetailView({
               <div key={folder.id} className="flex items-center justify-between px-4 py-3 text-[13px]">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <Folder className="h-4 w-4 shrink-0 text-[#1d78f2]" strokeWidth={1.75} />
-                  <span className="truncate font-medium text-[var(--ink-primary)]">{folder.name}</span>
+                  <span dir="auto" className="truncate font-medium text-[var(--ink-primary)]">{folder.name}</span>
                 </div>
                 <span className="text-[12px] text-[var(--ink-muted)] tabular-nums">
                   {formatShortClockOrDate(folder.createdAt, locale)}
@@ -511,24 +545,47 @@ export function KnowledgeBaseDetailView({
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <FileText className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" strokeWidth={1.75} />
-                  <span className="truncate font-medium text-[var(--ink-primary)]">{doc.title}</span>
+                  <span dir="auto" className="truncate font-medium text-[var(--ink-primary)]">
+                    {doc.title.trim() || t('libraryModule.common.untitled')}
+                  </span>
                 </div>
                 <span className="text-[12px] text-[var(--ink-muted)] tabular-nums">
                   {formatShortClockOrDate(doc.updatedAt, locale)}
                 </span>
               </button>
             ))}
-            {visibleFiles.map((file) => (
-              <div key={file.id} className="flex items-center justify-between px-4 py-3 text-[13px]">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Paperclip className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                  <span className="truncate font-medium text-[var(--ink-primary)]">{file.name}</span>
+            {visibleFiles.map((file) => {
+              const status = resolveDriveFileProcessingStatus(file);
+              return (
+                <div key={file.id} className="group flex items-center justify-between gap-3 px-4 py-3 text-[13px]">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <FileTypeBadge fileName={file.name} mimeType={file.mimeType} />
+                    <span dir="auto" className="truncate font-medium text-[var(--ink-primary)]">{file.name}</span>
+                    {status === 'chunking' && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/12 px-2 py-0.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" aria-hidden="true" />
+                        <span>{t('libraryModule.drive.chunking')}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span dir="ltr" className="text-[12px] text-[var(--ink-muted)] tabular-nums">
+                      {formatBytes(file.sizeBytes)}
+                    </span>
+                    {onDeleteFile && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteFile(file.id)}
+                        aria-label={t('libraryModule.drive.deleteFileAria', { name: file.name })}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--ink-muted)] opacity-0 transition hover:bg-rose-500/10 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <span dir="ltr" className="text-[12px] text-[var(--ink-muted)] tabular-nums">
-                  {formatBytes(file.sizeBytes)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

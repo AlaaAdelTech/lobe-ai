@@ -12,7 +12,6 @@ import {
   Moon,
   Palette,
   LayoutGrid,
-  Image as ImageIcon,
   Library,
   FileText,
   BrainCircuit,
@@ -360,8 +359,6 @@ export function CommandPaletteModal() {
         return <Palette className={cls} strokeWidth={1.75} />;
       case 'market':
         return <LayoutGrid className={cls} strokeWidth={1.75} />;
-      case 'generation':
-        return <ImageIcon className={cls} strokeWidth={1.75} />;
       case 'library':
         return <Library className={cls} strokeWidth={1.75} />;
       case 'pages':

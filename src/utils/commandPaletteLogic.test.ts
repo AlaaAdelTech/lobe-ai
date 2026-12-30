@@ -66,7 +66,7 @@ test('empty query on All tab returns actions and Navigate commands', () => {
   assert.ok(labels.includes('Settings'));
   assert.ok(labels.includes('Theme'));
   assert.ok(labels.includes('Marketplace'));
-  assert.ok(labels.includes('Generation'));
+  assert.ok(!labels.includes('Generation'));
   assert.ok(labels.includes('Memory'));
 });
 

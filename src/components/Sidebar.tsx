@@ -5,7 +5,6 @@ import {
   ListChecks,
   Library,
   Layers,
-  Image as ImageIcon,
   MessagesSquare,
   BrainCircuit,
   LayoutGrid,
@@ -62,7 +61,6 @@ import {
 const NAV_META: Record<SidebarNavId, { ar: string; en: string; icon: typeof ListChecks }> = {
   tasks: { ar: 'المهام والأهداف', en: 'Tasks and goals', icon: ListChecks },
   library: { ar: 'المكتبة', en: 'Library', icon: Library },
-  generation: { ar: 'التوليد', en: 'Generation', icon: ImageIcon },
   skills: { ar: 'المهارات', en: 'Skills', icon: Layers },
   memory: { ar: 'الذاكرة', en: 'Memory', icon: BrainCircuit },
   market: { ar: 'السوق', en: 'Marketplace', icon: LayoutGrid },

@@ -44,6 +44,17 @@ import {
   type HomeLayoutConfig,
   type HomePreset,
 } from '../utils/homeLayout';
+import type {
+  CustomMcpDraft,
+  InstalledMcpServer,
+  MarketSidebarTab,
+} from '../features/marketplace/types';
+import {
+  analyzeConversationsForMemories,
+  resolveMemoryLayer,
+  type MemoryAnalysisResult,
+} from '../features/memory/memoryLogic';
+import type { MemoryAnalysisRange, MemoryLayer } from '../features/memory/types';
 import { createInitialTasksModuleState } from '../features/tasks/seed';
 import {
   formatTaskKey,
@@ -109,6 +120,9 @@ import type {
   AuthSessionUser,
 } from '../features/auth/types';
 import { signOutFromFirebase, type GoogleUserProfile } from '../lib/firebase';
+import { createInitialSettingsExtendedState } from '../features/settings/catalogData';
+import { normalizeSettingsExtended } from '../features/settings/settingsLogic';
+import type { SettingsExtendedState, SettingsTab } from '../features/settings/types';
 import i18n from '../i18n';
 
 interface WorkspaceState {
@@ -131,6 +145,7 @@ interface WorkspaceState {
   library: LibraryItem[];
   skills: SkillItem[];
   memories: MemoryItem[];
+  processedMemoryConversationIds: string[];
   sidebarLayout: SidebarLayoutConfig;
   homeLayout: HomeLayoutConfig;
   installedMarketIds: string[];
@@ -162,7 +177,9 @@ interface WorkspaceState {
   mainSidebarCollapsed: boolean;
   installedStorageIds: ExternalStorageProviderId[];
   storageChannels: Record<ExternalStorageProviderId, StorageChannelState>;
-  marketTab: 'agents' | 'integrations';
+  installedAppIds: string[];
+  installedMcpServers: InstalledMcpServer[];
+  marketTab: MarketSidebarTab;
   highlightedIntegrationId: ExternalStorageProviderId | null;
   libraryLaunchTarget: 'drive-channels' | 'drive-all' | null;
 
@@ -172,6 +189,8 @@ interface WorkspaceState {
   themeMode: ThemeMode;
   telemetryOptIn: boolean;
   userInterests: InterestId[];
+  activeSettingsTab: SettingsTab;
+  settingsExtended: SettingsExtendedState;
 
   // Local authentication state (salted password hashes only; never plaintext)
   authUser: AuthSessionUser | null;
@@ -225,12 +244,15 @@ interface WorkspaceState {
   useLibraryPrompt: (content: string) => void;
 
   toggleSkill: (id: string) => void;
+  toggleSkillAgent: (skillId: string, agentId: string) => void;
   addSkill: (skill: Omit<SkillItem, 'id' | 'usageCount'>) => void;
   deleteSkill: (id: string) => void;
   useSkillInComposer: (skill: SkillItem) => void;
 
   addMemory: (item: Omit<MemoryItem, 'id' | 'updatedAt'>) => void;
   deleteMemory: (id: string) => void;
+  clearMemoriesByLayer: (layer: MemoryLayer) => void;
+  requestMemoryAnalysis: (range: MemoryAnalysisRange) => MemoryAnalysisResult;
 
   setSidebarLayout: (layout: SidebarLayoutConfig) => void;
   updateSidebarSections: (sections: SidebarSectionConfig[]) => void;
@@ -322,7 +344,11 @@ interface WorkspaceState {
     targetProvider: StorageProviderId;
     mode: 'move' | 'copy';
   }) => void;
-  setMarketTab: (tab: 'agents' | 'integrations') => void;
+  setMarketTab: (tab: MarketSidebarTab) => void;
+  toggleInstallMarketApp: (appId: string) => void;
+  addCustomMcpServer: (draft: CustomMcpDraft) => { added: boolean; duplicate?: boolean };
+  toggleMcpServer: (id: string) => void;
+  deleteMcpServer: (id: string) => void;
   openMarketForStorageIntegration: (providerId?: ExternalStorageProviderId) => void;
   openLibraryDrive: (target?: 'drive-channels' | 'drive-all') => void;
   clearLibraryLaunchTarget: () => void;
@@ -337,6 +363,11 @@ interface WorkspaceState {
   setMainSidebarCollapsed: (collapsed: boolean) => void;
 
   updateSettings: (partial: Partial<AppSettings>) => void;
+  setActiveSettingsTab: (tab: SettingsTab) => void;
+  updateSettingsExtended: (partial: Partial<SettingsExtendedState>) => void;
+  resetSettingsOnly: () => void;
+  toggleUserInterest: (id: InterestId) => void;
+  setTelemetryOptIn: (value: boolean) => void;
   setPreferredLanguage: (lang: LanguagePreference) => void;
   setThemeMode: (mode: ThemeMode) => void;
   completeOnboarding: (payload: OnboardingCompletionPayload) => void;
@@ -413,29 +444,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       tasks: DEFAULT_TASKS,
       library: DEFAULT_LIBRARY,
       skills: DEFAULT_SKILLS,
-      memories: [
-        {
-          id: 'mem-1',
-          title: 'تفضيل لغة الواجهة والتعليقات',
-          content: 'الواجهة باللغتين العربية (RTL) والإنجليزية (LTR)، مع تعليقات كود قياسية بالإنجليزية.',
-          category: 'تفضيل',
-          updatedAt: '2026-12-29',
-        },
-        {
-          id: 'mem-2',
-          title: 'معمارية تعدد المستأجرين',
-          content: 'يجب عزل كل مستأجر ومستخدم بالكامل في مفاتيح SWR وتخزين Zustand واستعلامات الخادم.',
-          category: 'مشروع',
-          updatedAt: '2026-12-29',
-        },
-      ],
+      memories: [],
+      processedMemoryConversationIds: [],
       sidebarLayout: cloneDefaultSidebarLayout(),
       homeLayout: cloneDefaultHomeLayout(),
       installedMarketIds: [],
       settings: DEFAULT_SETTINGS,
       ...createInitialTasksModuleState(),
       ...createInitialLibraryModuleState(),
-      marketTab: 'agents',
+      installedAppIds: [],
+      installedMcpServers: [],
+      marketTab: 'apps',
       highlightedIntegrationId: null,
       libraryLaunchTarget: null,
 
@@ -444,6 +463,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       themeMode: 'light',
       telemetryOptIn: false,
       userInterests: [],
+      activeSettingsTab: 'profile',
+      settingsExtended: createInitialSettingsExtendedState(),
 
       authUser: null,
       authAccounts: [],
@@ -877,6 +898,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           skills: state.skills.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)),
         })),
 
+      toggleSkillAgent: (skillId, agentId) =>
+        set((state) => ({
+          skills: state.skills.map((s) => {
+            if (s.id !== skillId) return s;
+            const current = Array.isArray(s.agentIds) ? s.agentIds : [];
+            const exists = current.includes(agentId);
+            return {
+              ...s,
+              agentIds: exists ? current.filter((id) => id !== agentId) : [...current, agentId],
+            };
+          }),
+        })),
+
       addSkill: (skill) =>
         set((state) => ({
           skills: [{ ...skill, id: createId('skill'), usageCount: 0 }, ...state.skills],
@@ -915,6 +949,39 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => ({
           memories: state.memories.filter((m) => m.id !== id),
         })),
+
+      clearMemoriesByLayer: (layer) =>
+        set((state) => ({
+          memories: state.memories.filter((m) => resolveMemoryLayer(m) !== layer),
+        })),
+
+      requestMemoryAnalysis: (range) => {
+        const state = useWorkspaceStore.getState();
+        const result = analyzeConversationsForMemories(
+          state.conversations,
+          state.memories,
+          range,
+          state.processedMemoryConversationIds
+        );
+        if (result.newMemories.length > 0 || result.analyzedConversationIds.length > 0) {
+          const today = new Date().toISOString().slice(0, 10);
+          const created: MemoryItem[] = result.newMemories.map((draft) => ({
+            ...draft,
+            id: createId('mem'),
+            updatedAt: today,
+          }));
+          set((prev) => ({
+            memories: [...created, ...prev.memories],
+            processedMemoryConversationIds: Array.from(
+              new Set([
+                ...prev.processedMemoryConversationIds,
+                ...result.analyzedConversationIds,
+              ])
+            ),
+          }));
+        }
+        return result;
+      },
 
       setSidebarLayout: (layout) =>
         set({
@@ -1564,21 +1631,29 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       addDriveFiles: (files, kbId, storageProvider = 'axoz') => {
         const now = new Date().toISOString();
         const existingLen = get().driveFiles.length;
-        const newItems: DriveFileItem[] = files.map((file, index) => ({
-          id: createId('dfile'),
-          name: file.name,
-          category: inferDriveCategoryFromFile(file.name, file.type),
-          mimeType: file.type || 'application/octet-stream',
-          sizeBytes: file.size || 0,
-          createdAt: now,
-          updatedAt: now,
-          kbId,
-          folderId: null,
-          source: 'uploaded',
-          storageProvider,
-          previewUrl: file.previewUrl,
-          orderIndex: existingLen + index,
-        }));
+        const activeCreator = get().authUser?.displayName || get().settings.displayName || 'Alaa';
+        const newItems: DriveFileItem[] = files.map((file, index) => {
+          const category = inferDriveCategoryFromFile(file.name, file.type);
+          const processingStatus =
+            category === 'documents' || category === 'files' ? 'chunking' : 'ready';
+          return {
+            id: createId('dfile'),
+            name: file.name,
+            category,
+            mimeType: file.type || 'application/octet-stream',
+            sizeBytes: file.size || 0,
+            createdAt: now,
+            updatedAt: now,
+            kbId,
+            folderId: null,
+            source: 'uploaded',
+            storageProvider,
+            creator: activeCreator,
+            processingStatus,
+            previewUrl: file.previewUrl,
+            orderIndex: existingLen + index,
+          };
+        });
         set((state) => ({
           driveFiles: [...newItems, ...state.driveFiles],
         }));
@@ -1693,6 +1768,59 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setMarketTab: (tab) => set({ marketTab: tab }),
 
+      toggleInstallMarketApp: (appId) =>
+        set((state) => {
+          const exists = state.installedAppIds.includes(appId);
+          return {
+            installedAppIds: exists
+              ? state.installedAppIds.filter((id) => id !== appId)
+              : [...state.installedAppIds, appId],
+          };
+        }),
+
+      addCustomMcpServer: (draft) => {
+        const cleanId = draft.identifier.trim().toLowerCase();
+        const existing = get().installedMcpServers.some(
+          (srv) => srv.identifier.toLowerCase() === cleanId
+        );
+        if (existing) {
+          return { added: false, duplicate: true };
+        }
+        const entry: InstalledMcpServer = {
+          id: createId('mcp'),
+          identifier: draft.identifier.trim(),
+          name: draft.name.trim() || draft.identifier.trim(),
+          url: draft.url.trim(),
+          transport: draft.transport,
+          authType: draft.authType,
+          apiKeyHeader: draft.apiKeyHeader?.trim() || undefined,
+          description: draft.description?.trim() || '',
+          headers: draft.headers,
+          timeoutMs: draft.timeoutMs,
+          iconGlyph: draft.iconGlyph,
+          iconBg: draft.iconBg,
+          enabled: true,
+          source: draft.source ?? 'custom',
+          addedAt: new Date().toISOString().slice(0, 10),
+        };
+        set((state) => ({
+          installedMcpServers: [entry, ...state.installedMcpServers],
+        }));
+        return { added: true };
+      },
+
+      toggleMcpServer: (id) =>
+        set((state) => ({
+          installedMcpServers: state.installedMcpServers.map((srv) =>
+            srv.id === id ? { ...srv, enabled: !srv.enabled } : srv
+          ),
+        })),
+
+      deleteMcpServer: (id) =>
+        set((state) => ({
+          installedMcpServers: state.installedMcpServers.filter((srv) => srv.id !== id),
+        })),
+
       openMarketForStorageIntegration: (providerId) =>
         set({
           activeView: 'market',
@@ -1790,6 +1918,41 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           settings: { ...state.settings, ...partial },
           ...(partial.theme ? { themeMode: partial.theme } : {}),
         })),
+
+      setActiveSettingsTab: (tab) => set({ activeSettingsTab: tab }),
+
+      updateSettingsExtended: (partial) =>
+        set((state) => ({
+          settingsExtended: {
+            ...state.settingsExtended,
+            ...partial,
+          },
+        })),
+
+      resetSettingsOnly: () =>
+        set((state) => ({
+          settings: {
+            ...DEFAULT_SETTINGS,
+            displayName: state.settings.displayName,
+          },
+          themeMode: 'light',
+          preferredLanguage: 'auto',
+          telemetryOptIn: false,
+          settingsExtended: {
+            ...createInitialSettingsExtendedState(),
+            profile: state.settingsExtended.profile,
+            trashItems: state.settingsExtended.trashItems,
+          },
+        })),
+
+      toggleUserInterest: (id) =>
+        set((state) => ({
+          userInterests: state.userInterests.includes(id)
+            ? state.userInterests.filter((item) => item !== id)
+            : [...state.userInterests, id],
+        })),
+
+      setTelemetryOptIn: (value) => set({ telemetryOptIn: value }),
 
       setPreferredLanguage: (lang) => {
         const browserLang =
@@ -2035,7 +2198,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setModal: (modal, open) => {
         if (modal === 'addAgent') set({ isAddAgentOpen: open });
         if (modal === 'search') set({ isSearchOpen: open });
-        if (modal === 'settings') set({ isSettingsOpen: open });
+        if (modal === 'settings') {
+          if (open) {
+            set({
+              activeView: 'settings',
+              activeSettingsTab: 'profile',
+              isSettingsOpen: false,
+              isMobileSidebarOpen: false,
+              isSearchOpen: false,
+            });
+          } else {
+            set({ isSettingsOpen: false });
+          }
+          return;
+        }
         if (modal === 'help') set({ isHelpOpen: open });
         if (modal === 'customizeSidebar') set({ isCustomizeSidebarOpen: open });
         if (modal === 'customizeHome') set({ isCustomizeHomeOpen: open });
@@ -2165,6 +2341,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ? persisted.installedStorageIds
             : libDefaults.installedStorageIds,
           storageChannels: migratedChannels,
+          installedAppIds: Array.isArray(persisted.installedAppIds)
+            ? persisted.installedAppIds
+            : [],
+          installedMcpServers: Array.isArray(persisted.installedMcpServers)
+            ? persisted.installedMcpServers
+            : [],
           sidebarLayout: normalizeSidebarLayout(persisted.sidebarLayout),
           homeLayout: normalizeHomeLayout(persisted.homeLayout),
           onboardingCompleted:
@@ -2190,6 +2372,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           userInterests: Array.isArray(persisted.userInterests)
             ? persisted.userInterests
             : [],
+          settingsExtended: normalizeSettingsExtended(persisted.settingsExtended),
           authUser: persisted.authUser ?? null,
           authAccounts: Array.isArray(persisted.authAccounts)
             ? persisted.authAccounts
@@ -2210,6 +2393,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         library: state.library,
         skills: state.skills,
         memories: state.memories,
+        processedMemoryConversationIds: state.processedMemoryConversationIds,
         sidebarLayout: state.sidebarLayout,
         homeLayout: state.homeLayout,
         installedMarketIds: state.installedMarketIds,
@@ -2237,11 +2421,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         mainSidebarCollapsed: state.mainSidebarCollapsed,
         installedStorageIds: state.installedStorageIds,
         storageChannels: state.storageChannels,
+        installedAppIds: state.installedAppIds,
+        installedMcpServers: state.installedMcpServers,
         onboardingCompleted: state.onboardingCompleted,
         preferredLanguage: state.preferredLanguage,
         themeMode: state.themeMode,
         telemetryOptIn: state.telemetryOptIn,
         userInterests: state.userInterests,
+        settingsExtended: state.settingsExtended,
         authUser: state.authUser,
         authAccounts: state.authAccounts,
       }),
